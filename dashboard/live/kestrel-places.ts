@@ -5,14 +5,18 @@ import type { Blocks, City } from "./beam-model.ts";
 export type LatLon = [lat: number, lon: number];
 export interface Spot {
   name: string;
-  kind: "airfield" | "beach" | "town" | "landmark";
+  /** One of KINDS in kestrel-tools.ts. */
+  kind: string;
   at: LatLon;
 }
 /** assets/places.json, which tools/assistant_places.py writes. */
 export interface Places {
   airports: { name: string; runways: [number, number, number, number][] }[];
   beaches: LatLon[];
+  /** Name, latitude and longitude, by kind. */
+  sights: Record<string, [name: string, lat: number, lon: number][]>;
 }
+export const sightSpots = ({ sights }: Places) => Object.entries(sights).flatMap(([kind, list]) => list.map(([name, lat, lon]): Spot => ({ name, kind, at: [lat, lon] })));
 export const readPlaces = async (): Promise<Places> => {
   const response = await fetch("assets/places.json");
   if (!response.ok) throw new Error("The list of airfields and beaches did not load.");
@@ -41,11 +45,34 @@ export function point({ lat, lon }: { lat?: unknown; lon?: unknown }): LatLon {
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** The most that a search returns. */
 const FEW = 8;
-/** The places whose name has every word of `search`, the nearest first. */
+/** The places whose name or kind has every word of `search`, the nearest first. Where nothing fits, the names of well-known places
+ *  there are, for Claude to recognize the one that is meant: a ballpark, say, that is called Petco Park. */
 export function findPlaces(spots: Spot[], here: LatLon, { search = "", kind }: { search?: string; kind?: string }) {
-  const words = plain(search).match(/[a-z0-9]+/g) ?? [];
-  const found = spots.filter((s) => (!kind || s.kind === kind) && words.every((word) => plain(s.name).includes(word)));
-  return found.map((s) => ({ name: s.name, kind: s.kind, ...located(here, s.at) })).sort((a, b) => a.distance_km - b.distance_km).slice(0, FEW);
+  const words = plain(search).match(/[a-z0-9]+/g) ?? [],
+    near = (list: Spot[], most: number) => list.map((s) => ({ name: s.name, kind: s.kind, ...located(here, s.at) })).sort((a, b) => a.distance_km - b.distance_km).slice(0, most);
+  // The map's own landmarks have no other kind, but often tell it: Key West Lighthouse.
+  const found = near(spots.filter((s) => (!kind || s.kind === kind || (s.kind === "landmark" && plain(s.name).includes(kind))) && words.every((word) => plain(`${s.name} ${s.kind}`).includes(word))), FEW);
+  if (found.length) return { found };
+  return {
+    found, note: "Nothing on this map has that name or kind. One of these may be what the pilot means; if so, search for its name. Places off the map can be measured by their coordinates.",
+    known_places: near(spots.filter((s) => s.kind === "landmark" || s.kind === "town"), 60).map((s) => s.name),
+  };
+}
+/** The named places before the nose, the nearest first: what a pilot means by "that". */
+export function ahead(spots: Spot[], at: LatLon, heading: number, reach: number) {
+  return spots.map((s) => ({ name: s.name, ...located(at, s.at) }))
+    .filter((s) => s.distance_km < reach && (s.distance_km < 0.15 || Math.abs(((s.bearing_deg - heading + 540) % 360) - 180) < 35)).sort((a, b) => a.distance_km - b.distance_km).slice(0, 4);
+}
+/** Sights for a round trip, each the nearest to the one before, no closer together than `gap` metres and no farther off than `reach`. */
+export function tourOf(spots: Spot[], start: LatLon, reach: number, gap: number) {
+  const left = spots.filter((s) => between(start, s.at).metres < reach),
+    tour: Spot[] = [];
+  for (let at = start; tour.length < 12; at = tour.at(-1)!.at) {
+    const [next] = left.map((s) => ({ s, away: between(at, s.at).metres })).filter(({ s, away }) => away > gap && !tour.some((t) => between(t.at, s.at).metres < gap)).sort((a, b) => a.away - b.away);
+    if (!next) break;
+    tour.push(next.s);
+  }
+  return tour;
 }
 /** The nearest named place, for a person to know where something is. */
 export function nearby(spots: Spot[], at: LatLon) {

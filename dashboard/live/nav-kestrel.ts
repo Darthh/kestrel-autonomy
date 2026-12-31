@@ -2,7 +2,7 @@
 import type { Area } from "./beam-area.ts";
 import { LANDMARKS, TOWNS } from "./beam-labels.ts";
 import { kestrel, measure, until } from "./kestrel.ts";
-import { findPlaces, nearby, point, round } from "./kestrel-places.ts";
+import { findPlaces, nearby, point, readPlaces, round, sightSpots } from "./kestrel-places.ts";
 import type { LatLon, Spot } from "./kestrel-places.ts";
 import { AIDS, GROUND, ROUTE, missed } from "./nav-model.ts";
 import type { Aid, Moment, Switch } from "./nav-model.ts";
@@ -64,9 +64,9 @@ export function assist(page: Page) {
       };
     },
     tools: {
-      find_places(input) {
-        const found = findPlaces(spots(), from(input), input);
-        return found.length ? { found } : { found, note: "Nothing on this map has that name. It covers San Diego Bay from Point Loma to downtown." };
+      async find_places(input) {
+        const sights = sightSpots(await readPlaces()).filter(({ at }) => inside(...page.area().place(...at)));
+        return findPlaces([...spots(), ...sights], from(input), input);
       },
       async fly_to(input) {
         const [x, y] = page.area().place(...point(input));
@@ -80,7 +80,12 @@ export function assist(page: Page) {
         return { under_way: true, ...trip, then: "holds there. resume_route sends it back to its route" };
       },
       resume_route() {
-        if (!page.now()?.steered) throw new Error("It is on its route already.");
+        const now = page.now();
+        if (!now || now.over) {
+          page.begin();
+          return { launched: true, note: "It flies its route by itself." };
+        }
+        if (!now.steered) return { already: "It is flying its route by itself." };
         page.resume();
       },
       navigation_aid({ aid, on }) {

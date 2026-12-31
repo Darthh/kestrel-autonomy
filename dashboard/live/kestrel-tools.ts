@@ -10,6 +10,11 @@ const number = (description: string) => ({ type: "number", description }) as con
   text = (description: string) => ({ type: "string", description }) as const,
   flag = (description: string) => ({ type: "boolean", description }) as const,
   one = (description: string, ...choices: string[]) => ({ type: "string", enum: choices, description }) as const;
+/** What find_places knows by kind. All but the first four are in assets/places.json. */
+export const KINDS = [
+  "airfield", "beach", "town", "landmark", "stadium", "golf course", "marina", "water park", "park", "nature reserve", "zoo", "aquarium", "theme park", "museum", "viewpoint", "campground", "hotel",
+  "lighthouse", "pier", "bridge", "hospital", "university", "ferry terminal", "helipad", "lake", "bay", "mall", "fort", "ruins", "shipwreck", "island", "dam",
+];
 const at = { lat: number("Latitude in degrees, north positive"), lon: number("Longitude in degrees, east positive") };
 
 const tool = (description: string, properties: Record<string, object> = {}, required: string[] = []) => ({ description, input_schema: { type: "object" as const, properties, required, additionalProperties: false } });
@@ -21,8 +26,8 @@ export const TOOLS = {
     ["lat", "lon"],
   ),
   find_places: tool(
-    "List named places on this simulator's map, the nearest first, with their coordinates, distance and bearing: towns, landmarks, airfields with runways, and beaches.",
-    { search: text("Part of a name. Leave it out for any name"), kind: one("Leave it out for all kinds", "airfield", "beach", "town", "landmark"), near_lat: number("Search near here instead of near the aircraft"), near_lon: number("Search near here instead of near the aircraft") },
+    "Find places on this simulator's map by name or by kind, the nearest first, with their coordinates, distance and bearing. For 'find a place with a ...' or 'somewhere with a ...', use the kind. If nothing fits, it lists well-known places near there to recognize the right one in.",
+    { search: text("Part of a name. Leave it out for any name"), kind: one("Leave it out for all kinds", ...KINDS), near_lat: number("Search near here instead of near the aircraft"), near_lon: number("Search near here instead of near the aircraft") },
   ),
   find_buildings: tool(
     "Search the 3D map for buildings by their number of floors, the nearest first. Floors are worked out from measured heights at 3.2 m each, so they can be off by one. The map does not say what a building is used for, only its height and footprint: a detached house covers less than about 400 square metres.",
@@ -30,6 +35,7 @@ export const TOOLS = {
       min_floors: number("Fewest floors"), max_floors: number("Most floors"),
       largest_m2: number("Largest footprint in square metres, to leave out blocks and halls"),
       beach_within_m: number("Only buildings within this many metres of a mapped beach. 300 suits 'near a beach'"),
+      water_within_m: number("Only buildings within this many metres of any water: the sea, a bay, a harbor or a lake. 200 suits 'by the water' or 'on the bay'"),
       near_lat: number("Search near here instead of near the aircraft"), near_lon: number("Search near here instead of near the aircraft"),
     },
   ),
@@ -39,9 +45,13 @@ export const TOOLS = {
     { ...at, name: text("What is there, in a few words, to show the pilot"), height_m: number("Metres above the ground to fly at. Leave it out for the usual height") },
     ["lat", "lon", "name"],
   ),
+  cruise_around: tool(
+    "Take the controls and fly round the sights by itself, one after another, until told otherwise. For 'cruise around', 'take control', 'you fly', 'show me around'. Returns the sights on the way.",
+    { kind: one("Only sights of this kind, such as beach to follow the coast. Leave it out for the best known ones", ...KINDS), near_lat: number("Round here instead of round the aircraft"), near_lon: number("Round here instead of round the aircraft") },
+  ),
   land: tool(
-    "Land with the autopilot. With keep_percent it goes on with the present flight, or lets the pilot fly on, and turns for the nearest airfield just in time to stand there with that much battery or fuel left.",
-    { where: one("Where to land", "nearest_airfield", "here", "home", "point"), lat: number("For point"), lon: number("For point"), name: text("For point: what is there"), keep_percent: number("Only with nearest_airfield: the percentage of battery or fuel to have left after landing") },
+    "Land with the autopilot, on open ground beside whatever stands at the place. With keep_percent it goes on with the present flight, or lets the pilot fly on, and turns for the nearest airfield just in time to stand there with that much battery or fuel left.",
+    { where: one("Where to land", "nearest_airfield", "here", "home", "point"), lat: number("For point"), lon: number("For point"), name: text("For point: what is there"), on_roof: flag("Land on top of the building there. Only when the pilot asks for the roof"), keep_percent: number("Only with nearest_airfield: the percentage of battery or fuel to have left after landing") },
     ["where"],
   ),
   adjust_flight: tool("Change how the aircraft flies, now and on the rest of the way. Give only what should change.", {
@@ -50,8 +60,8 @@ export const TOOLS = {
   }),
   stop: tool("Stop the autopilot's task. hold: stay about here, hovering or circling. release: give the controls back to the pilot.", { then: one("What to do instead", "hold", "release") }, ["then"]),
   navigation_aid: tool("Switch one of the drone's navigation aids on or off, jam its altimeter, or switch the check that catches the jamming.", { aid: one("Which", "gps", "vo", "flow", "terrain", "map", "spoof", "check"), on: flag("On or off") }, ["aid", "on"]),
-  resume_route: tool("Send the drone back to its planned route, which ends with a landing at Tuna Harbor."),
-  sea_search: tool("Start or stop the autopilot's search pattern over the sea.", { on: flag("On or off") }, ["on"]),
+  resume_route: tool("Let the drone fly its planned route by itself, which ends with a landing at Tuna Harbor. Also for 'take over' and 'cruise around'."),
+  sea_search: tool("Start or stop the autopilot's search pattern over the sea. Also for 'take over' and 'cruise around'.", { on: flag("On or off") }, ["on"]),
   circle_contact: tool("Circle a contact on the radar and point the camera at it.", { id: text("The contact's id, as in the flight state") }, ["id"]),
   plan_mission: tool("Read an order in plain English into a drone survey plan: search, monitor, inspect, map terrain; the area; the number of drones; the altitude; minutes; coverage and battery to keep. Shows the plan on the map without flying it, and returns what was read and what was not.", { order: text("The order in one sentence, such as: search the northern half with 3 drones at 60 m within 20 minutes and keep 25% battery") }, ["order"]),
   fly_mission: tool("Launch the plan that is shown on the map."),
@@ -59,7 +69,7 @@ export const TOOLS = {
 } as const;
 export type ToolName = keyof typeof TOOLS;
 
-const FLY = ["measure", "find_places", "start_flight", "fly_to", "land", "adjust_flight", "stop"] as const;
+const FLY = ["measure", "find_places", "start_flight", "fly_to", "cruise_around", "land", "adjust_flight", "stop"] as const;
 /** Each simulator: what Claude should know of it, and its tools. */
 export const SIMS = {
   kestrelbeam: {
@@ -72,7 +82,7 @@ export const SIMS = {
   },
   ukraine: {
     about: "Ukraine Sim: eight drones over a real 40 by 40 km map round Kramatorsk in Donetsk Oblast. All of them can hover here. The V-BAT's mission is to find a launcher; finding and marking it is the pilot's own task, so do not do it or give away where it is. Time can run faster.",
-    tools: ["measure", "find_places", "fly_to", "land", "adjust_flight", "stop"],
+    tools: ["measure", "find_places", "fly_to", "cruise_around", "land", "adjust_flight", "stop"],
   },
   nav: {
     about: "KestrelNav: a small quadcopter crosses San Diego Bay without GPS by its cameras, radar and maps. It flies a planned route by itself and lands at the end of it. It can be sent elsewhere and back. The state shows where it thinks it is and how far off that is.",

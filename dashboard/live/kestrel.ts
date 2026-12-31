@@ -33,7 +33,7 @@ interface Reply {
 
 /** What it says while a tool works. */
 const BUSY: Partial<Record<ToolName, string>> = {
-  measure: "Measuring", find_places: "Looking at the map", find_buildings: "Searching the buildings", start_flight: "Preparing the aircraft", fly_to: "Setting the course",
+  measure: "Measuring", find_places: "Looking at the map", find_buildings: "Searching the buildings", start_flight: "Preparing the aircraft", fly_to: "Setting the course", cruise_around: "Picking a route",
   land: "Planning the landing", plan_mission: "Planning the mission", fly_mission: "Launching",
 };
 /** Questions and answers that it remembers. */
@@ -119,6 +119,8 @@ export function kestrel<N extends SimName>(page: Sim<N>) {
     [open, news, chat, log, doing, form, left, sign] = [$(".kestrel-k"), $(".kestrel-news"), $("#kestrel-chat"), $("ol"), $(".kestrel-doing"), $<HTMLFormElement>("form"), $(".kestrel-left"), $<HTMLAnchorElement>(".kestrel-sign")],
     input = $<HTMLInputElement>("input"),
     history: Message[] = [];
+  /** What "that one", "the second" and "back there" mean: the chat keeps only words. */
+  const recent: { last_found?: object[]; last_destination?: object; newest?: "last_found" | "last_destination" } = {};
   let asking = false,
     quiet = 0;
 
@@ -156,7 +158,7 @@ export function kestrel<N extends SimName>(page: Sim<N>) {
     input.focus();
   }
   function begin() {
-    line("reply", "I’m Kestrel. Tell me where to fly, what to find or when to land, or ask me about distances, places and aircraft.");
+    line("reply", "I’m Kestrel. Tell me where to fly, what to find or when to land, or just say “cruise around”. Talk to me however you like.");
     const ideas = document.createElement("li");
     ideas.className = "ideas";
     for (const idea of page.ideas) {
@@ -194,11 +196,14 @@ export function kestrel<N extends SimName>(page: Sim<N>) {
     const wait = line("reply", "Thinking");
     wait.classList.add("wait");
     try {
-      const answer = await converse(page.sim, history, question, page.state(), (name, given) => {
+      const answer = await converse(page.sim, history, question, { ...page.state(), ...recent }, async (name, given) => {
         if (name === "measure") return measure(page.here(), given);
         const act = (page.tools as Record<string, (input: Record<string, unknown>) => unknown>)[name];
         if (!act) throw new Error("This simulator cannot do that.");
-        return act(given);
+        const out = (await act(given)) as { found?: Record<string, unknown>[] } | undefined;
+        if (out?.found?.length) Object.assign(recent, { last_found: out.found.map(({ name, floors, where, lat, lon }) => ({ what: name ?? `${floors}-floor building, ${where}`, lat, lon })), newest: "last_found" });
+        if (name === "fly_to") Object.assign(recent, { last_destination: { name: given.name, lat: given.lat, lon: given.lon }, newest: "last_destination" });
+        return out;
       }, { busy: (text) => (wait.textContent = text), counted: count });
       wait.remove();
       line("reply", answer);

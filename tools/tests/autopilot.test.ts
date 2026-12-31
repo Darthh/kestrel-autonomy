@@ -65,6 +65,32 @@ test("a drone lands straight down on dry ground, and never in the water", () => 
   assert.match(pilot("f16").auto.descend({ x: 0, y: 0, name: "here" }), /needs a runway/);
 });
 
+test("landing near a tower means beside it, and on it only when that is asked for", () => {
+  for (const roof of [false, true]) {
+    const { flight, auto, fly } = pilot("mavic3");
+    assert.equal(auto.descend({ x: 0, y: 0, name: "the tower" }, roof), "");
+    fly(600, () => flight.landed);
+    assert.ok(flight.landed && !flight.crashed, flight.why);
+    assert.ok(roof ? flight.p[2] > 159 : flight.p[2] < 12 && Math.hypot(flight.p[0], flight.p[1]) < 80, `${flight.p}`);
+  }
+});
+
+test("cruising around goes from sight to sight and starts over, until the pilot or another order ends it", () => {
+  for (const id of ["mavic3", "mq9", "f16"]) {
+    const { flight, auto, said, fly } = pilot(id),
+      far = id === "mavic3" ? 1 : id === "mq9" ? 3 : 6,
+      sights = [["the tower", 0, 0], ["the park", 0, 2000], ["the pier", -1500, 1000]].map(([name, x, y]) => ({ name: name as string, x: far * (x as number), y: far * (y as number), short: name === "the tower" ? 70 : 0 }));
+    auto.roam(sights);
+    fly(6000, () => said.length > 4);
+    assert.deepEqual(said.slice(0, 5), ["This is the tower.", "This is the park.", "This is the pier.", "This is the tower.", "This is the park."], `${id}: ${flight.why || auto.doing}`);
+    assert.match(auto.doing, /^Cruising around\. /);
+    auto.stay();
+    said.length = 0;
+    fly(120);
+    assert.ok(!auto.roaming.length && !said.some((text) => /This is/.test(text)), id);
+  }
+});
+
 test("with a share of the battery to keep, it turns for the airfield in time and has about that much left", () => {
   for (const id of ["mavic3", "mq9", "bolt"]) {
     const { flight, auto, said, fly } = pilot(id);

@@ -8,6 +8,10 @@ Things to say to it:
 - *How far is it from here to Los Angeles, and would the battery last?*
 - *Land with 20% battery left at the nearest airport.*
 - *Climb to 300 m and head north.* / *Give me the controls.*
+- *Take control and cruise around.* It flies from sight to sight and says what each is, until told otherwise.
+- *Find a place with a lighthouse.*
+
+Short phrases, slang and typos are fine: *land near this place*, *yeet it to Coronado*, *go to the 2nd one*, *way higher*, *chill*, *I got it*.
 
 Touching the controls takes them back at any time. It turns down questions that have nothing to do with flying or places.
 
@@ -24,7 +28,10 @@ Touching the controls takes them back at any time. It turns down questions that 
 It never drops bombs, marks targets or says where a hidden one is, and it does not fly races.
 
 - **Floors** come from measured heights, at 3.2 m a floor, so they can be off by one. The maps do not say what a building is used for. A *house* is one with a small footprint.
-- **Beaches** and **runways** are in `dashboard/live/assets/places.json`, from OpenStreetMap (ODbL) and [OurAirports](https://ourairports.com/data/) (public domain). `tools/assistant_places.py` writes it again.
+- **What a place has** is known for 28 kinds, such as stadiums, piers, lighthouses, golf courses, marinas and helipads (`KINDS` in `kestrel-tools.ts`), in KestrelBeam, Florida Sim and KestrelNav. Pools, shops and restaurants are not on the map.
+- **Landing near something** means on open ground beside it. It lands on a roof only when asked to.
+- **"This", "that" and "there"**: the page sends what lies ahead, the last search and the last destination with each question.
+- **Beaches**, **runways** and those kinds of places are in `dashboard/live/assets/places.json`, from OpenStreetMap (ODbL) and [OurAirports](https://ourairports.com/data/) (public domain). `tools/assistant_places.py` writes it again.
 - **Batteries and tanks** never run down in Florida Sim, so there it cannot wait for a percentage.
 - Coordinates of places off the map come from Claude's own knowledge and are approximate. The distance to them is computed.
 

@@ -6,9 +6,9 @@ import { Area } from "../../dashboard/live/beam-area.ts";
 import { Blocks } from "../../dashboard/live/beam-model.ts";
 import { called } from "../../dashboard/live/beam-kestrel.ts";
 import { converse, measure } from "../../dashboard/live/kestrel.ts";
-import { beachSpots, between, buildings, findPlaces, nearby, turret } from "../../dashboard/live/kestrel-places.ts";
+import { ahead, beachSpots, between, buildings, findPlaces, nearby, sightSpots, tourOf, turret } from "../../dashboard/live/kestrel-places.ts";
 import type { LatLon, Places, Spot } from "../../dashboard/live/kestrel-places.ts";
-import { STEPS } from "../../dashboard/live/kestrel-tools.ts";
+import { KINDS, STEPS } from "../../dashboard/live/kestrel-tools.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
 const places = JSON.parse(readFileSync(new URL("assets/places.json", live), "utf8")) as Places;
@@ -74,12 +74,34 @@ test("distances agree with known ones, and tell the time and battery that they t
 
 test("places are found by part of their name whatever its accents, the nearest first", () => {
   const spots: Spot[] = [{ name: "José Martí International Airport", kind: "airfield", at: [22.989, -82.409] }, { name: "Key West International Airport", kind: "airfield", at: [24.556, -81.76] }, { name: "Key West", kind: "town", at: [24.5579, -81.79] }];
-  assert.deepEqual(findPlaces(spots, [23, -82.4], { search: "jose marti" }).map((s) => s.name), ["José Martí International Airport"]);
-  assert.deepEqual(findPlaces(spots, [24.6, -81.7], { kind: "airfield" }).map((s) => s.name), ["Key West International Airport", "José Martí International Airport"]);
-  assert.deepEqual(findPlaces(spots, [0, 0], { search: "Atlantis" }), []);
+  assert.deepEqual(findPlaces(spots, [23, -82.4], { search: "jose marti" }).found.map((s) => s.name), ["José Martí International Airport"]);
+  assert.deepEqual(findPlaces(spots, [24.6, -81.7], { kind: "airfield" }).found.map((s) => s.name), ["Key West International Airport", "José Martí International Airport"]);
+  const none = findPlaces(spots, [24.5, -81.8], { search: "ballpark" });
+  assert.deepEqual([none.found, none.known_places], [[], ["Key West"]], "what is there instead, to recognize the right one in");
   assert.match(nearby(spots, [24.5669, -81.79])!, /^1(\.0)? km from Key West$/);
   const beaches = beachSpots([[24.5455, -81.79], [24.5456, -81.7901], [24.553, -81.762]], spots);
   assert.deepEqual(beaches.map((s) => s.name), ["Beach near Key West", "Beach near Key West International Airport"], "one for each stretch");
+});
+
+test("a place with a lighthouse, a stadium or a pier is found by what it has", () => {
+  const sights = sightSpots(places);
+  assert.deepEqual(Object.keys(places.sights).filter((kind) => !KINDS.includes(kind)), []);
+  assert.deepEqual(KINDS.slice(4), Object.keys(places.sights), "in the same order in both files");
+  assert.ok(sights.length > 4000 && sights.every(({ name, at: [lat, lon] }) => name && lat > 22 && lat < 34 && lon < -80 && lon > -118));
+  assert.equal(findPlaces([...sights, { name: "Key West Lighthouse", kind: "landmark", at: [24.5505, -81.8007] }], [24.55, -81.8], { kind: "lighthouse" }).found[0].name, "Key West Lighthouse");
+  assert.match(findPlaces(sights, DOWNTOWN, { kind: "stadium" }).found[0].name, /Petco Park/);
+  assert.match(findPlaces(sights, DOWNTOWN, { search: "coronado", kind: "bridge" }).found[0].name, /Coronado Bridge/);
+});
+
+test("'that' is what lies before the nose, and a round trip passes each sight once", () => {
+  const spot = (name: string, lat: number, lon: number): Spot => ({ name, kind: "landmark", at: [lat, lon] });
+  const spots = [spot("Tower", 32.01, -117), spot("Far tower", 32.02, -117.001), spot("Behind", 31.99, -117), spot("Beside", 32, -116.98), spot("Beyond", 32.3, -117)];
+  assert.deepEqual(ahead(spots, [32, -117], 0, 5).map((s) => s.name), ["Tower", "Far tower"]);
+  assert.deepEqual(ahead(spots, [32, -117], 180, 5).map((s) => s.name), ["Behind"]);
+  assert.deepEqual(ahead(spots, [32, -117], 350, 5).map((s) => s.name), ["Tower", "Far tower"], "across north");
+  const tour = tourOf([...spots, spot("Next to the tower", 32.0101, -117)], [32, -117], 5000, 500);
+  assert.deepEqual(new Set(tour.map((s) => s.name)), new Set(["Tower", "Far tower", "Beside", "Behind"]));
+  assert.equal(tourOf(spots, [40, 0], 5000, 500).length, 0);
 });
 
 test("aircraft go by their usual names", () => {
