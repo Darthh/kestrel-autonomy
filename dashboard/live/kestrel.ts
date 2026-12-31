@@ -69,7 +69,8 @@ export function measure(here: ReturnType<Sim<SimName>["here"]>, input: Record<st
 async function send(body: object): Promise<Reply> {
   const reply = await fetch("/api/kestrel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null),
     answer = await reply?.json().catch(() => null);
-  if (!reply?.ok || !answer) throw new Error(answer?.error ?? "Could not reach Kestrel. Check your connection and try again.");
+  // A local copy and the Windows app have pages, but no server behind them.
+  if (!reply?.ok || !answer) throw new Error(answer?.error ?? (reply ? "Kestrel answers only on kestrel-autonomy.com." : "Could not reach Kestrel. Check your connection and try again."));
   return answer;
 }
 /** Ask one question and carry out what comes back until there is an answer in words. */

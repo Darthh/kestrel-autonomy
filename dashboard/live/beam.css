@@ -242,5 +242,7 @@ main:has(.kestrel-k[aria-expanded=true]) :is(#people,#pfd){display:none}
 @media(max-width:700px){
   main{--kestrel-below:190px}
   #compass{right:64px;width:150px}
+  h1{font-size:19px} /* beside the list of pilots */
+  #people summary{padding-inline:9px}
 }
 @media(max-height:500px){main,.flying main{--kestrel-below:12px}}
