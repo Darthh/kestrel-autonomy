@@ -21,8 +21,8 @@ export interface Env {
 }
 
 const MINUTE = 60_000,
-  HOUR = 60 * MINUTE,
-  DAY = 24 * HOUR;
+  HOUR = 60 * MINUTE;
+export const DAY = 24 * HOUR;
 const CODE_MINUTES = 10,
   CODE_TRIES = 5,
   SESSION_DAYS = 30;
@@ -30,7 +30,7 @@ const SESSION = "__Host-kestrel-session",
   GOOGLE = "__Host-kestrel-google";
 
 /** An answer to give the person as it is. */
-class Refusal extends Error {
+export class Refusal extends Error {
   status: number;
   constructor(message: string, status = 400) {
     super(message);
@@ -56,8 +56,8 @@ async function passwordMatches(password: string, stored: unknown) {
   return same(await derive(password, salt), key);
 }
 
-/** Counts this request against `key`, in one statement so that requests at once cannot share a count. */
-async function limit(db: Env["DB"], now: number, key: string, most: number, window: number, message: string, status = 429) {
+/** Counts this request against `key`, in one statement so that requests at once cannot share a count, and says how many are left. */
+export async function limit(db: Env["DB"], now: number, key: string, most: number, window: number, message: string, status = 429) {
   const row = await db
     .prepare(
       `INSERT INTO RateLimit (key, count, resetAt) VALUES (?1, 1, ?2) ON CONFLICT(key) DO UPDATE SET
@@ -68,6 +68,7 @@ async function limit(db: Env["DB"], now: number, key: string, most: number, wind
     .bind(key, now + window, now)
     .first();
   if (Number(row?.count) > most) throw new Refusal(message, status);
+  return most - Number(row?.count);
 }
 /** The visitor's address as Cloudflare saw it; IPv6 by its /64, all of which one subscriber holds. */
 export function visitor(request: Request) {
@@ -103,7 +104,7 @@ async function startSession(db: Env["DB"], userId: unknown, now: number, passwor
   return setCookie(SESSION, id, (SESSION_DAYS * DAY) / 1000);
 }
 
-function json(body: unknown, status = 200, cookies: string[] = []) {
+export function json(body: unknown, status = 200, cookies: string[] = []) {
   const headers = new Headers({ "content-type": "application/json", "cache-control": "no-store" });
   for (const c of cookies) headers.append("set-cookie", c);
   return new Response(JSON.stringify(body), { status, headers });
