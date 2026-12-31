@@ -76,6 +76,21 @@ def _trace(run: runner.Run, step: int = 5) -> dict:
     }
 
 
+def _tracks(runs: list[runner.Run]) -> dict:
+    """Where every seed flew, once a second, for the 3D view (dashboard/live/runs.ts): decimetres north, east and up,
+    and hundredths of a radian of heading. A file of its own per scenario, which only that view loads."""
+    config = runs[0].config
+    seeds = []
+    for run in runs:
+        pick = lambda name, scale: [round(float(v) * scale) for v in run.col(name)[::10]]  # noqa: B023, E731
+        seeds.append({"seed": run.seed, "passed": all(c.passed for c in run.checks),
+                      "n": pick("px", 10), "e": pick("py", 10), "u": pick("pz", -10), "yaw": pick("yaw", 100),
+                      **({"wing": pick("wing", 1)} if run.col("wing").any() else {})})
+    return {"airframe": config.get("airframe", "multirotor"), "rotors": int(config.get("rotors", 4)),
+            "ship": [float(config.get(f"ship_{key}", usual)) for key, usual in (("speed", 5), ("heading", 90), ("turn_rate", 0))] if config.get("ship", "0") == "1" else None,
+            "buildings": config.get("buildings", ""), "seeds": seeds}
+
+
 def _scenario(name: str, runs: list[runner.Run], traces: int) -> dict:
     per_seed, check_rows = [], {}
     for run in runs:
@@ -131,6 +146,7 @@ def _scenario(name: str, runs: list[runner.Run], traces: int) -> dict:
             "mean": ensemble["mean"],
         },
         "traces": {str(r.seed): _trace(r) for r in runs[:traces]},
+        "tracks": _tracks(runs),
     }
 
 
@@ -417,6 +433,9 @@ def main(argv: list[str] | None = None) -> int:
         data.pop("part", None)
         written = args.out / "index.html"
         write_live(args.out)
+        (args.out / "tracks").mkdir(exist_ok=True)
+        for s in data["scenarios"]:
+            (args.out / "tracks" / f"{s['name']}.json").write_text(json.dumps(s.pop("tracks"), separators=(",", ":")), encoding="utf-8")
         (args.out / "data.js").write_text("window.KESTREL = " + json.dumps(data, separators=(",", ":")) + ";\n", encoding="utf-8")
 
     for s in data["scenarios"]:

@@ -62,16 +62,22 @@
       </div>
 
       <section class="grid">
-        <article class="card">
+        <article class="card" id="flight">
           <div class="card-head">
-            <h3>Flight path from above</h3>
-            <p class="sub">True path and the filter's estimate, north up. The autonomy only ever sees the estimate.</p>
+            <div class="switch" id="dimensions" role="group" aria-label="View of the flight path">
+              <button type="button" id="flat" aria-pressed="true">2D</button>
+              <button type="button" id="solid" aria-pressed="false">3D</button>
+            </div>
+            <h3>Flight path</h3>
+            <p class="sub">True path and the filter's estimate. The autonomy only ever sees the estimate.</p>
             <ul class="legend" id="map-legend"></ul>
           </div>
           <svg id="map" class="chart" role="img" aria-label="Top-down flight path"></svg>
+          <iframe id="runs" title="Every seed's flight in 3D" hidden></iframe>
           <div class="scrubber">
             <button type="button" id="play" aria-label="Play the flight">Play</button>
-            <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time in the flight">
+            <select id="rate" aria-label="Speed of time"><option value="1">1×</option><option value="5" selected>5×</option><option value="20">20×</option></select>
+            <input type="range" id="scrub" min="0" max="0" step="0.1" value="0" aria-label="Time in the flight, seconds">
             <span id="scrub-label" class="sub"></span>
           </div>
         </article>

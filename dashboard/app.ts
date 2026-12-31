@@ -727,8 +727,10 @@
       { label: "Planned route", color: "var(--axis)" },
     ] as LegendItem[]).concat(cmp ? [{ label: "Seed " + state.compare + " (dashed)", color: "var(--ink-2)" }] : [],
       (sc.no_fly_zones || []).length ? [{ label: "No-fly zone", color: "var(--s3)", rect: true, opacity: 0.4 }] : [],
-      (tr.sar_targets || []).length ? [{ label: "Person (×) and track", color: "var(--s2)" }] : []));
+      (tr.sar_targets || []).length && !inDepth() ? [{ label: "Person (×) and track", color: "var(--s2)" }] : [],
+      inDepth() ? [{ label: "Other seeds, by number", color: "var(--ink)", opacity: 0.4 }] : [], inDepth() && sc.passed < sc.total ? [{ label: "Failed seeds", color: "var(--critical-text)" }] : []));
     const place = mapChart($<SVGSVGElement>("#map"), sc, tr, cmp);
+    showRun(sc, tr);
     scrubber(tr, place);
 
     legend("err-legend", [
@@ -834,28 +836,61 @@
     renderAll();
   }
 
+  // ---------- 3D ----------
+  // live/runs.ts flies every seed in a frame of its own. It gets the run on show and the time, and rests while it is not on screen.
+  const runs = $<HTMLIFrameElement>("#runs");
+  const inDepth = () => !runs.hidden;
+  let sendRun = () => {};
+  function showRun(sc: Scenario, tr: Trace) {
+    sendRun = () => runs.dispatchEvent(new CustomEvent("show-run", { detail: {
+      scenario: sc.name, seed: Number(state.seed), home: sc.home || [0, 0], fence_radius: sc.fence_radius, waypoints: sc.waypoints, no_fly_zones: sc.no_fly_zones || [], windows: sc.windows,
+      t: tr.t, en: tr.en, ee: tr.ee, err: tr.err, sig3: tr.sig3, segments: tr.segments, events: tr.events,
+    } }));
+    if (inDepth()) sendRun();
+  }
+  function setDepth(on: boolean) {
+    if (on && !runs.hasAttribute("src")) runs.src = "live/runs.html";
+    if (!on) runs.dispatchEvent(new Event("rest"));
+    runs.hidden = !on;
+    $("#map").toggleAttribute("hidden", on);
+    $("#flight").classList.toggle("wide", on);
+    $("#flat").setAttribute("aria-pressed", String(!on));
+    $("#solid").setAttribute("aria-pressed", String(on));
+    renderExplorer();
+  }
+  runs.addEventListener("view-ready", () => { sendRun(); $("#scrub").dispatchEvent(new Event("input")); });
+  $("#flat").addEventListener("click", () => setDepth(false));
+  $("#solid").addEventListener("click", () => setDepth(true));
+  $("#dimensions").hidden = location.protocol === "file:"; // a page from disk may not read the 3D world's files
+
   // ---------- playback ----------
   let playTimer = 0;
   function scrubber(tr: Trace, place: (i: number) => void) {
     const range = $<HTMLInputElement>("#scrub"), play = $("#play"), out = $("#scrub-label");
     cancelAnimationFrame(playTimer);
     play.textContent = "Play";
-    range.max = String(tr.t.length - 1);
-    if (+range.value > tr.t.length - 1) range.value = "0";
+    const end = tr.t[tr.t.length - 1];
+    if (+range.value > end) range.value = "0";
+    range.max = String(end);
     const show = () => {
-      const i = +range.value;
+      const i = nearest(tr.t, +range.value);
       place(i);
+      runs.dispatchEvent(new CustomEvent("show-time", { detail: +range.value }));
       out.textContent = "t = " + fmt(tr.t[i], 0) + " s · off by " + fmt(tr.err[i], 1) + " m";
     };
     range.oninput = show;
     play.onclick = () => {
       if (play.textContent === "Pause") { cancelAnimationFrame(playTimer); play.textContent = "Play"; return; }
-      if (+range.value >= tr.t.length - 1) range.value = "0";
+      if (+range.value >= end) range.value = "0";
       play.textContent = "Pause";
-      let last = 0;
+      let t = +range.value, last = performance.now();
       const tick = (now: number) => {
-        if (now - last > 40) { last = now; range.value = String(+range.value + 1); show(); }
-        if (+range.value < tr.t.length - 1) playTimer = requestAnimationFrame(tick); else play.textContent = "Play";
+        // A page that was away for a while goes on from where it was.
+        t = Math.min(end, t + Math.min(100, Math.max(0, now - last)) / 1000 * +$<HTMLSelectElement>("#rate").value);
+        last = now;
+        range.value = String(t);
+        show();
+        if (t < end) playTimer = requestAnimationFrame(tick); else play.textContent = "Play";
       };
       playTimer = requestAnimationFrame(tick);
     };
@@ -1036,6 +1071,7 @@
   }
   function showView(id: string | null) {
     pauseReview();
+    if (id !== "explorer") runs.dispatchEvent(new Event("rest"));
     for (const button of document.querySelectorAll("nav button[aria-controls]")) {
       const panel = document.getElementById(button.getAttribute("aria-controls")!)!;
       panel.hidden = panel.id !== id;
@@ -1048,7 +1084,7 @@
   for (const button of document.querySelectorAll("nav button[aria-controls]")) {
     button.addEventListener("click", () => showView(button.getAttribute("aria-controls")));
   }
-  frameElement?.addEventListener("pause-review", pauseReview);
+  frameElement?.addEventListener("pause-review", () => { pauseReview(); runs.dispatchEvent(new Event("rest")); });
   frameElement?.addEventListener("open-run", (({ detail }: CustomEvent<string>) => {
     const [name, seed] = detail.split("/");
     if (D.scenarios.some((x) => x.name === name) && (name !== state.scenario || seed !== state.seed)) {

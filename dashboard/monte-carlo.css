@@ -47,6 +47,11 @@ table.data td.num{font-size:12px}
 table.data tbody tr[aria-selected=true]{box-shadow:inset 2px 0 var(--signal)}
 .scrubber input[type=range],input[type=checkbox]{accent-color:var(--signal)}
 #play{width:80px}
+.grid:has(#flight.wide){grid-auto-flow:dense}
+.switch{display:flex;float:right;margin-left:12px}
+.switch button[aria-pressed=true]:not(.row-button){background:var(--signal);border-color:var(--signal);color:#110d0a}
+.switch button+button{margin-left:-1px}
+#runs{display:block;width:100%;height:clamp(380px,68vh,860px);border:0;background:#030406}
 .section-head{margin:14px 0}
 @media(min-width:901px) and (max-width:1100px){
   .tiles{grid-template-columns:1.45fr repeat(4,1fr)}

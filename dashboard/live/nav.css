@@ -4,13 +4,13 @@ body,h1,h2,p,dl,dd{margin:0;padding:0}
 [hidden]{display:none!important}
 main{--gap:clamp(10px,1.4vw,22px);--side:clamp(230px,19vw,300px);position:relative;height:100dvh;overflow:hidden;user-select:none}
 canvas{display:block}
-#scene,#overlay{position:absolute;inset:0;width:100%;height:100%}
+#scene,#overlay,.real{position:absolute;inset:0;width:100%;height:100%}
 #overlay{touch-action:none;cursor:grab}
 #overlay:active{cursor:grabbing}
 #overlay:focus-visible{outline:none}
 :is(button,summary,a,#chart):focus-visible{outline:2px solid #ff9974;outline-offset:2px;z-index:1}
 /* The figures stay readable over a bright photo. */
-main::before{content:"";position:absolute;inset:0 auto 0 0;width:360px;z-index:0;background:linear-gradient(90deg,#030406d9,#030406b0 55%,#03040600);pointer-events:none}
+.live #overlay{background:linear-gradient(90deg,#030406d9,#030406b0 200px,#03040600 360px)}
 header{position:absolute;top:var(--gap);left:var(--gap);width:264px;max-height:calc(100% - 2 * var(--gap) - 236px);overflow-y:auto;scrollbar-width:thin;text-shadow:0 1px 6px #000}
 h1{font:600 clamp(24px,2.2vw,34px)/1.05 var(--sans);letter-spacing:-.03em}
 h2{display:flex;align-items:baseline;gap:10px;font:600 13px/1.3 var(--sans)}
@@ -48,6 +48,7 @@ button[aria-pressed=true]{background:var(--accent);color:#110d0a}
 button[aria-pressed=true] kbd{border-color:#0006;background:#0000;color:inherit}
 button:disabled{color:#8b8b8b;cursor:default}
 .go{background:var(--accent);color:#110d0a;font-weight:600}
+.go:disabled{background:#2c2c30;color:#a5a5aa}
 .go:hover:not(:disabled){background:#ff9974;color:#110d0a}
 .deck{display:flex;gap:1px;background:var(--edge-hi);border:1px solid var(--edge-hi)}
 .deck button{flex:1 1 auto}
@@ -76,10 +77,29 @@ aside h2 #hit,aside h2 #range{margin-left:auto}
 #controls{position:absolute;right:var(--gap);bottom:var(--gap);width:var(--side);display:grid;gap:8px}
 #controls .deck{flex-wrap:wrap}
 #controls button{padding:0 9px}
-#brief{position:absolute;left:50%;bottom:calc(var(--gap) * 2);transform:translateX(-50%);width:min(440px,calc(100% - 2 * var(--gap)));padding:20px 22px;background:#0b0b0cf2;border:1px solid var(--edge-hi);font:400 15px/1.45 var(--sans)}
-#brief h2{display:block;font:600 21px/1.2 var(--sans);letter-spacing:-.015em}
-#brief p{margin-top:8px;color:#e6e6e8}
-#brief button{width:100%;margin-top:16px;min-height:44px;font-size:14px}
+/* What belongs to the flight, and to the route before it. */
+body:not(.live) :is(.flying,#rates,#readout,#aids),.live #guide .before{display:none}
+#brief{position:absolute;top:calc(var(--gap) + 52px);right:var(--gap);width:300px;max-height:calc(100% - 2 * var(--gap) - 52px - 52px);display:flex;flex-direction:column;gap:9px;padding:14px;background:#0b0b0cf0;border:1px solid var(--edge-hi);font:400 13.5px/1.4 var(--sans)}
+#brief h2{font:600 18px/1.2 var(--sans);letter-spacing:-.015em}
+#sum{margin-left:auto}
+#brief p{color:#d5d5d8}
+#stops{flex:0 1 auto;min-height:74px;overflow-y:auto;scrollbar-width:thin;margin:0;padding:0;list-style:none;border:1px solid var(--edge-hi)}
+#stops li{display:grid;grid-template-columns:1fr auto auto;align-items:center;background:#ffffff0a}
+#stops li+li{border-top:1px solid var(--edge)}
+#stops li[aria-current=true]{background:#ffffff26}
+#stops button{min-height:32px;padding:0 9px;background:none;font:500 13px var(--sans);letter-spacing:0;text-align:left}
+#stops [data-pick]{overflow:hidden;text-overflow:ellipsis}
+#stops [data-drop]{font-size:17px;color:#c9c9cd}
+#stops b{display:inline-block;min-width:20px;font:600 11.5px var(--mono);color:var(--estimate)}
+#stops label{font:500 12px var(--mono);color:#c9c9cd}
+#stops input{width:52px;height:25px;border:1px solid var(--edge-hi);background:#1c1c1f;color:#fff;font:500 12px var(--mono);text-align:right}
+#brief>label{display:grid;grid-template-columns:48px 1fr 54px;align-items:center;gap:8px;font:500 12px var(--mono);color:#a9c4d6}
+#brief output{color:#fff;text-align:right}
+input:focus-visible{outline:2px solid #ff9974;outline-offset:1px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+#flaw:empty{display:none}
+#brief #flaw{color:#ffb3a8}
+#launch{flex:none;min-height:44px;font-size:14px}
 #status{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:min(90vw,460px);padding:12px 18px;background:#0b0b0cf0;border:1px solid var(--edge-hi);font:500 13px/1.45 var(--mono);text-align:center}
 /* A low window keeps the camera and the radar small enough to stand over each other. */
 @media(max-height:820px){
@@ -88,6 +108,8 @@ aside h2 #hit,aside h2 #range{margin-left:auto}
   #corners,aside kbd,#controls kbd{display:none}
   #chart{height:104px}
   header{max-height:calc(100% - 2 * var(--gap) - 176px)}
+  .live #controls{right:calc(2 * var(--gap) + var(--side))}
+  #error{width:min(560px,calc(100% - 2 * var(--side) - 4 * var(--gap)))}
 }
 @media(max-width:1180px){
   #controls kbd{display:none}
@@ -96,19 +118,20 @@ aside h2 #hit,aside h2 #range{margin-left:auto}
 /* A phone: the picture above, then the panels under each other, which scroll. */
 @media(max-width:820px) and (orientation:portrait){
   main{display:grid;height:auto;min-height:100dvh;overflow:visible;align-content:start;gap:8px;padding:0 var(--gap) var(--gap);--top:60dvh}
-  main::before{width:100%;height:130px;bottom:auto;background:linear-gradient(#030406d9,#03040600)}
-  #scene,#overlay{height:var(--top);bottom:auto}
+  main #overlay{background:linear-gradient(#030406d9,#03040600 130px)}
+  #scene,#overlay,.real{height:var(--top);bottom:auto}
   header{position:relative;top:auto;left:auto;width:auto;max-height:none;overflow:visible;padding-top:var(--gap)}
-  body:not(.live) :is(#aids,#readout){display:none}
   .live #readout{margin-top:calc(var(--top) - 50px);grid-template-columns:1fr 1fr;column-gap:16px;font-size:12px}
   #readout div{grid-template-columns:1fr auto}
   #aids{margin:10px 0 0}
   #aids button{min-height:38px;padding:0;grid-template-columns:1fr auto;border-top:1px solid var(--edge)}
   #aids kbd,aside kbd{display:none}
   aside,#error{position:static;width:auto}
-  #controls{position:absolute;top:calc(var(--top) - 90px);bottom:auto;left:var(--gap);width:auto;gap:4px}
+  .live #controls,#controls{position:absolute;right:var(--gap);top:calc(var(--top) - 126px);bottom:auto;left:var(--gap);width:auto;gap:4px}
   #advice{top:122px;max-width:calc(100% - 20px);width:max-content;font-size:13px;padding:7px 11px}
-  #brief{bottom:auto;top:42dvh}
+  #brief{position:static;width:auto;max-height:none;margin-top:calc(var(--top) - 118px)}
+  .live #brief{display:none}
+  #stops{max-height:40dvh}
 }
 /* A phone on its side has room for the picture, what the camera sees, and the switches. */
 @media(max-height:460px) and (orientation:landscape){
@@ -119,7 +142,9 @@ aside h2 #hit,aside h2 #range{margin-left:auto}
   header{max-height:none}
   #aids button{min-height:32px}
   #controls{right:calc(var(--gap) * 2 + var(--side));width:auto;grid-auto-flow:column}
-  #brief{bottom:var(--gap);padding:14px 18px;font-size:14px}
+  #brief{padding:10px;gap:6px}
+  #brief>p:not(#flaw){display:none}
+  body:not(.live) #controls{right:calc(var(--gap) * 2 + 300px)}
 }
 @media(prefers-reduced-motion:no-preference){
   aside section,#error,#controls{animation:show .35s ease-out}
@@ -130,5 +155,5 @@ aside h2 #hit,aside h2 #range{margin-left:auto}
 main{--kestrel-top:var(--gap);--kestrel-right:var(--gap);--kestrel-below:150px}
 @media(min-width:821px),(orientation:landscape){
   aside{top:calc(var(--gap) + 52px)}
-  main:has(.kestrel-k[aria-expanded=true]) aside{display:none}
+  main:has(.kestrel-k[aria-expanded=true]) :is(aside,#brief){display:none}
 }
