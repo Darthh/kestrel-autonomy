@@ -215,7 +215,7 @@ export function lots(detail: Pick<Detail, "ribbons" | "points">, x: number, y: n
     stands: Omit<Stand, "prop">[] = [];
   let first = 0;
   for (const some of squares.values()) {
-    const [x, y] = some.map((v) => (Math.floor(v / CELL) + 0.5) * CELL); // the middle of the square, by its first car
+    const [x, y] = [some[0], some[1]].map((v) => (Math.floor(v / CELL) + 0.5) * CELL); // the middle of the square, by its first car
     stands.push({ x, y, first, count: some.length / 5 });
     first += some.length / 5;
   }
