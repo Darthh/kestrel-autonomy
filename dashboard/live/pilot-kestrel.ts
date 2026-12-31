@@ -2,7 +2,7 @@
 import { Autopilot, leg } from "./autopilot.ts";
 import type { Craft, Field } from "./autopilot.ts";
 import { kestrel, measure, note } from "./kestrel.ts";
-import { findPlaces, nearby, point, round } from "./kestrel-places.ts";
+import { ahead, findPlaces, nearby, point, round, tourOf } from "./kestrel-places.ts";
 import type { LatLon, Spot } from "./kestrel-places.ts";
 import { DEG, HALF, pad, placed, places, where } from "./pilot-model.ts";
 import type { Flight, Plains } from "./pilot-model.ts";
@@ -55,7 +55,7 @@ export function handsFor(f: Flight<Plains>, say: (text: string) => void) {
 export function assist(page: Page) {
   const spots: Spot[] = [
     ...FIELDS.map(({ name, x, y }): Spot => ({ name, kind: "airfield", at: where(x, y) })),
-    ...places.map(({ name, kind, x, y }): Spot => ({ name, kind: ["city", "town", "village", "district"].includes(kind) ? "town" : "landmark", at: where(x, y) })),
+    ...places.map(({ name, kind, x, y }): Spot => ({ name, kind: ["city", "town", "village", "district"].includes(kind) ? "town" : kind === "water" ? "lake" : kind === "park" ? "park" : "landmark", at: where(x, y) })),
   ];
   let auto: Autopilot | null = null,
     last = 0;
@@ -91,7 +91,7 @@ export function assist(page: Page) {
   };
   kestrel({
     sim: "ukraine",
-    ideas: ["Fly to Sloviansk at 300 m", "Land at the nearest airfield with 20% battery left", "How far is Kyiv from here?"],
+    ideas: ["Take control and cruise around", "Land at the nearest airfield with 20% battery left", "How far is Kyiv from here?"],
     here,
     doing: () => auto?.doing ?? "",
     state() {
@@ -100,13 +100,13 @@ export function assist(page: Page) {
       return {
         aircraft: f.drone.name, kind: "can hover", lat: round(at[0], 5), lon: round(at[1], 5), where: nearby(spots, at),
         status: f.outcome || (f.grounded ? "on the ground" : "in the air"), height_above_ground_m: round(f.agl), altitude_m: round(f.z), speed_km_h: round(3.6 * f.v), heading_deg: round(((f.yaw / DEG) % 360 + 360) % 360),
+        ahead: ahead(spots, at, f.yaw / DEG, 8), ...(auto && { keeps: { height_m: round(auto.up), speed_percent: round(100 * auto.pace) } }),
         battery_percent: round(f.battery), home_km: round(f.home / 1000, 2), wind_m_s: round(f.wind, 1), autopilot: auto?.doing || "off, the pilot flies", ...(f.strike && { mission: f.strike.task }),
       };
     },
     tools: {
       find_places(input) {
-        const found = findPlaces(spots, from(input), input);
-        return found.length ? { found } : { found, note: "Nothing on this map has that name. Places elsewhere can be measured by their coordinates." };
+        return findPlaces(spots, from(input), input);
       },
       fly_to(input) {
         const to = spot(input),
@@ -116,7 +116,17 @@ export function assist(page: Page) {
         hands.go({ ...to, name: String(input.name ?? "there").slice(0, 60) });
         return { under_way: true, ...trip, then: "hovers there" };
       },
-      land({ where: wanted, lat, lon, name, keep_percent: keep }) {
+      cruise_around(input) {
+        const hands = pilot(),
+          tour = tourOf(spots.filter((s) => s.kind === (input.kind ?? "town")), from(input), 9000, 800);
+        if (tour.length < 2) throw new Error("There are not enough such sights near here. Try another kind, or none.");
+        hands.roam(tour.map(({ name, at }) => {
+          const [x, y] = placed(...at);
+          return { name, x, y, short: 0 };
+        }));
+        return { cruising: true, sights: tour.map((s) => s.name), note: "It goes from place to place and says what each is, until the pilot touches the controls or asks for something else." };
+      },
+      land({ where: wanted, lat, lon, name, on_roof, keep_percent: keep }) {
         const hands = pilot(),
           f = page.flight();
         if (wanted === "nearest_airfield") {
@@ -133,7 +143,7 @@ export function assist(page: Page) {
         }
         if (keep !== undefined) throw new Error("keep_percent works only with nearest_airfield.");
         const to = wanted === "home" ? { x: f.start.x, y: f.start.y } : wanted === "point" ? spot({ lat, lon }) : { x: f.x, y: f.y },
-          why = hands.descend({ ...to, name: wanted === "home" ? "home" : wanted === "point" ? String(name ?? "there").slice(0, 60) : "this spot" });
+          why = hands.descend({ ...to, name: wanted === "home" ? "home" : wanted === "point" ? String(name ?? "there").slice(0, 60) : "this spot" }, !!on_roof);
         if (why) throw new Error(why);
         return { under_way: true, ...way(to) };
       },

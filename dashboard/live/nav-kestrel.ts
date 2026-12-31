@@ -2,7 +2,7 @@
 import type { Area } from "./beam-area.ts";
 import { LANDMARKS, TOWNS } from "./beam-labels.ts";
 import { kestrel, measure, until } from "./kestrel.ts";
-import { findPlaces, nearby, point, round } from "./kestrel-places.ts";
+import { findPlaces, nearby, point, readPlaces, round, sightSpots } from "./kestrel-places.ts";
 import type { LatLon, Spot } from "./kestrel-places.ts";
 import { AIDS, GROUND, ROUTE, missed } from "./nav-model.ts";
 import type { Aid, Moment, Switch } from "./nav-model.ts";
@@ -64,9 +64,9 @@ export function assist(page: Page) {
       };
     },
     tools: {
-      find_places(input) {
-        const found = findPlaces(spots(), from(input), input);
-        return found.length ? { found } : { found, note: "Nothing on this map has that name. It covers San Diego Bay from Point Loma to downtown." };
+      async find_places(input) {
+        const sights = sightSpots(await readPlaces()).filter(({ at }) => inside(...page.area().place(...at)));
+        return findPlaces([...spots(), ...sights], from(input), input);
       },
       async fly_to(input) {
         const [x, y] = page.area().place(...point(input));

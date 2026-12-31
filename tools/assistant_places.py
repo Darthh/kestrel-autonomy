@@ -1,8 +1,8 @@
-"""Write dashboard/live/assets/places.json: the runways and beaches that Kestrel, the assistant in the simulators, can find.
+"""Write dashboard/live/assets/places.json: the runways, beaches and sights that Kestrel, the assistant in the simulators, can find.
 
     python tools/assistant_places.py CACHE
 
-Runways: OurAirports, public domain. Beaches: OpenStreetMap, ODbL. CACHE is a folder that keeps the downloads.
+Runways: OurAirports, public domain. Beaches and sights: OpenStreetMap, ODbL. CACHE is a folder that keeps the downloads.
 """
 
 import csv
@@ -25,6 +25,15 @@ AIRFIELDS = {
     "MULB": "Ciudad Libertad Airport", "MUKW": "Kawama Airport", "MUVR": "Varadero Airport",
 }  # fmt: skip
 STEP = 150  # m between the points of a beach
+# What people ask for, by the tags that OpenStreetMap has for it. kestrel-tools.ts lists the same kinds.
+KINDS = {
+    "stadium": "leisure=stadium", "golf course": "leisure=golf_course", "marina": "leisure=marina", "water park": "leisure=water_park", "park": "leisure=park",
+    "nature reserve": "leisure=nature_reserve", "zoo": "tourism=zoo", "aquarium": "tourism=aquarium", "theme park": "tourism=theme_park", "museum": "tourism=museum",
+    "viewpoint": "tourism=viewpoint", "campground": "tourism=camp_site", "hotel": "tourism=hotel", "lighthouse": "man_made=lighthouse", "pier": "man_made=pier",
+    "bridge": "man_made=bridge", "hospital": "amenity=hospital", "university": "amenity=university|college", "ferry terminal": "amenity=ferry_terminal", "helipad": "aeroway=helipad",
+    "lake": "natural=water", "bay": "natural=bay", "mall": "shop=mall", "fort": "historic=castle|fort", "ruins": "historic=ruins", "shipwreck": "historic=wreck",
+    "island": "place=island|islet", "dam": "waterway=dam",
+}  # fmt: skip
 
 
 def fetch(cache: Path, name: str, url: str, data: bytes | None = None) -> str:
@@ -61,6 +70,22 @@ def beaches(text: str) -> list:
     return sorted(points.values())
 
 
+def sights(texts: list[str]) -> dict[str, list]:
+    """Name and place of each sight, by its kind. Only a helipad may have no name."""
+    found: dict[str, dict] = {kind: {} for kind in KINDS}
+    for element in (e for text in texts for e in json.loads(text)["elements"]):
+        at, tags = element.get("center", element), element["tags"]
+        if not any(south < at["lat"] < north and west < at["lon"] < east for south, west, north, east in BOXES):
+            continue  # a long coast or a bay that only reaches in
+        for kind, tag in KINDS.items():
+            key, values = tag.split("=")
+            if tags.get(key) not in values.split("|") or not (name := tags.get("name", "Helipad" if kind == "helipad" else "")):
+                continue
+            # The parts of one place have one name.
+            found[kind].setdefault((name, round(at["lat"], 2), round(at["lon"], 2)), [name, round(at["lat"], 4), round(at["lon"], 4)])
+    return {kind: sorted(places.values()) for kind, places in found.items()}
+
+
 def main() -> None:
     cache = Path(sys.argv[1])
     cache.mkdir(parents=True, exist_ok=True)
@@ -69,8 +94,13 @@ def main() -> None:
     for i, box in enumerate(BOXES):
         query = f'[out:json][timeout:180];(way["natural"="beach"]{box};relation["natural"="beach"]{box};);out geom;'
         shore += beaches(fetch(cache, f"beaches-{i}.json", "https://overpass-api.de/api/interpreter", urllib.parse.urlencode({"data": query}).encode()))
-    OUT.write_text(json.dumps({"airports": airports, "beaches": shore}, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    print(f"{len(airports)} airfields, {sum(len(a['runways']) for a in airports)} runways, {len(shore)} points on beaches, {OUT.stat().st_size} bytes")
+    wanted = "".join(f'nwr["{key}"~"^({values})$"]["name"]{{0}};' for key, values in (tag.split("=") for tag in KINDS.values())) + 'nwr["aeroway"="helipad"]{0};'
+    seen = []
+    for i, box in enumerate(BOXES):
+        query = f"[out:json][timeout:180];({wanted.format(box)});out center tags;"
+        seen.append(fetch(cache, f"sights-{i}.json", "https://overpass-api.de/api/interpreter", urllib.parse.urlencode({"data": query}).encode()))
+    OUT.write_text(json.dumps({"airports": airports, "beaches": shore, "sights": (kinds := sights(seen))}, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"{len(airports)} airfields, {sum(len(a['runways']) for a in airports)} runways, {len(shore)} points on beaches, {sum(map(len, kinds.values()))} sights, {OUT.stat().st_size} bytes")
 
 
 if __name__ == "__main__":

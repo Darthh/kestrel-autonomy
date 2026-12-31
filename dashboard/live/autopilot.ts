@@ -36,6 +36,8 @@ export interface Place {
   y: number;
   name: string;
 }
+/** A place on a round trip, and how many metres before it what hovers stops to look at it. */
+export type Sight = Place & { short: number };
 /** Somewhere to land: runways by their two ends, or for what hovers just a place. */
 export interface Field extends Place {
   runways: [x: number, y: number, x: number, y: number][];
@@ -80,6 +82,9 @@ export class Autopilot {
   /** Metres that it keeps above whatever lies ahead, and the share of its speed that it uses. */
   up = 0;
   pace = 0;
+  /** The sights that it flies round, one after another, and the seconds that it has been at this one. */
+  private tour: Sight[] = [];
+  private stayed = 0;
   /** Land at the nearest field with this share of the battery left. */
   reserve: number | null = null;
   /** The highest thing ahead, and metres to the first that is in the way. */
@@ -99,11 +104,29 @@ export class Autopilot {
   }
   private begin(task: Task) {
     this.task = task;
+    this.tour = [];
     this.looked = 0;
   }
 
   go(place: Place, short = 0) {
     this.begin({ do: "go", ...place, short, there: false });
+  }
+  /** Fly from sight to sight, round and round, until it is told otherwise. */
+  roam(tour: Sight[]) {
+    this.go(tour[0], tour[0].short);
+    this.tour = tour;
+  }
+  /** The sights still to come, or none while it does not roam. */
+  get roaming(): readonly Sight[] {
+    return this.tour;
+  }
+  /** On to the next sight, after a look at this one. */
+  private onward(dt: number, task: Task) {
+    if (!this.tour.length || task.do !== "go" || !task.there) return void (this.stayed = 0);
+    if ((this.stayed += dt) < (this.craft.hovers ? 6 : 15)) return;
+    this.stayed = 0;
+    const [seen, ...rest] = this.tour;
+    this.roam([...rest, seen]);
   }
   cruise(yaw = this.craft.yaw) {
     this.begin({ do: "cruise", yaw });
@@ -118,15 +141,16 @@ export class Autopilot {
     this.task = this.reserve = null;
   }
 
-  /** Come down at a place. What cannot hover needs a field with a runway. Says why not, or "". */
-  descend(place: Place | Field) {
+  /** Come down at a place, beside what stands there unless the `roof` is asked for. What cannot hover needs a field with a runway.
+   *  Says why not, or "". */
+  descend(place: Place | Field, roof = false) {
     if (!this.craft.hovers) {
       const way = "runways" in place ? this.approach(place) : null;
       if (!way) return `${this.craft.slow > 40 ? "A jet" : "This aircraft"} needs a runway that is long and clear enough. Pick one of the airfields.`;
       this.begin({ do: "runway", ...place, way, final: false, tries: 0 });
       return "";
     }
-    const spot = this.dry(place);
+    const spot = this.dry(place, roof);
     if (!spot) return "There is no dry and level ground around there.";
     this.begin({ do: "descend", ...spot, name: place.name, down: false });
     return "";
@@ -150,14 +174,14 @@ export class Autopilot {
     return leg(x, y, gate).far / cruise + leg(gate.x, gate.y, way).far / this.landing() + 40;
   }
 
-  /** The nearest dry and level ground to a place, or null within a few kilometres. */
-  private dry({ x, y }: Place) {
+  /** The nearest dry and level ground to a place, clear of buildings, or null within a few kilometres. */
+  private dry({ x, y }: Place, roof: boolean) {
     const { land } = this,
       level = (u: number, v: number) => Math.hypot(land.ground(u + 4, v) - land.ground(u - 4, v), land.ground(u, v + 4) - land.ground(u, v - 4)) < 0.5;
     for (let r = 0; r < 4000; r += r < 200 ? 10 : 60)
       for (let k = 0, n = r ? 12 : 1; k < n; k++) {
         const [u, v] = [x + r * Math.sin((k / n) * 2 * Math.PI), y + r * Math.cos((k / n) * 2 * Math.PI)];
-        if (this.inside(u, v, 120) && !land.bad(u, v) && level(u, v) && (!r || this.craft.surface(u, v) < land.ground(u, v) + 0.5)) return { x: u, y: v };
+        if (this.inside(u, v, 120) && !land.bad(u, v) && level(u, v) && ((!r && roof) || [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]].every(([a, b]) => this.craft.surface(u + a, v + b) < land.ground(u + a, v + b) + 0.5))) return { x: u, y: v };
       }
     return null;
   }
@@ -207,7 +231,7 @@ export class Autopilot {
     if (task.do === "cruise") return `Holding course${reserve && `, ${reserve}`}`;
     const { far } = leg(craft.p[0], craft.p[1], task),
       away = far < 950 ? `${Math.round(far / 10) * 10} m` : `${(far / 1000).toFixed(1)} km`;
-    if (task.do === "go") return `${task.there ? (craft.hovers ? "Holding at" : "Circling") : "Flying to"} ${task.name}${task.there ? "" : `, ${away}`}${reserve && `, ${reserve}`}`;
+    if (task.do === "go") return `${this.tour.length ? "Cruising around. " : ""}${task.there ? (craft.hovers ? "Holding at" : "Circling") : "Flying to"} ${task.name}${task.there ? "" : `, ${away}`}${reserve && `, ${reserve}`}`;
     return craft.landed ? `Landed at ${task.name}` : `Landing at ${task.name}, ${away}`;
   }
 
@@ -220,6 +244,7 @@ export class Autopilot {
       this.look();
       this.save();
     }
+    if (this.task) this.onward(dt, this.task);
     const { task } = this;
     if (!task) return null;
     if (task.do === "runway") return this.touch(task);
@@ -282,7 +307,7 @@ export class Autopilot {
       left = far - task.short;
     if (!task.there && left < 8 && craft.speed < 3) {
       task.there = true;
-      this.say(`Here we are: ${task.name}.`);
+      this.say(this.tour.length ? `This is ${task.name}.` : `Here we are: ${task.name}.`);
     }
     // Look at the place while it stands before it, and otherwise the way it came.
     const face = far > 15 ? way : craft.yaw,
@@ -341,7 +366,7 @@ export class Autopilot {
       { far, yaw } = this.round(task.x, task.y, wide);
     if (!task.there && far < 1.3 * wide) {
       task.there = true;
-      this.say(`Here we are: ${task.name}. I am circling it.`);
+      this.say(this.tour.length ? `This is ${task.name}.` : `Here we are: ${task.name}. I am circling it.`);
     }
     return this.bank(yaw, far > 5 * wide ? this.pace : Math.min((slowly - craft.slow) / (craft.top - craft.slow), this.pace), this.level());
   }
