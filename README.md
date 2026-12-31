@@ -43,8 +43,8 @@
   <a href="docs/REFERENCE.md">Technical reference</a><br>
   <a href="https://kestrel-autonomy.com/live/#ukraine-sim">Ukraine Sim</a> ·
   <a href="https://kestrel-autonomy.com/live/#v-bat-sim">V-BAT Sim</a> ·
-  <a href="https://kestrel-autonomy.com/live/#kestrelbeam">KestrelBeam</a> ·
   <a href="https://kestrel-autonomy.com/live/#florida-sim">Florida Sim</a> ·
+  <a href="https://kestrel-autonomy.com/live/#kestrelbeam">KestrelBeam</a> ·
   <a href="https://kestrel-autonomy.com/live/#kestrelnav">KestrelNav</a>
 </p>
 

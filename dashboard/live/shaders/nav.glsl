@@ -27,6 +27,7 @@ void main() { at = point; gl_Position = project(point); }
 //// groundFragment
 in vec3 at;
 uniform vec4 box;  // west, south, and the metres to the east and the north edge
+uniform float haze; // metres to where the ground fades
 uniform sampler2D photo, seen, water;
 out vec4 color;
 void main() {
@@ -42,7 +43,7 @@ void main() {
   float edge = smoothstep(.12,.5,been)*(1.-smoothstep(.5,.88,been));
   vec3 c = mix(map,real,smoothstep(.4,.6,been))+vec3(1.,.42,.24)*.35*edge;
   vec2 rim = smoothstep(vec2(0.),vec2(.04),uv)*smoothstep(vec2(0.),vec2(.04),1.-uv);
-  color = vec4(c*rim.x*rim.y*exp(-far*far/1.2e8),1.);
+  color = vec4(c*rim.x*rim.y*exp(-far*far/(haze*haze)),1.);
 }
 
 //// blockVertex
@@ -116,19 +117,23 @@ uniform mat3 body;
 uniform vec3 place, pivot, axis;
 uniform vec2 turn;
 out vec3 n;
-out vec3 own;
+out vec4 skin;
 vec3 spun(vec3 v) { return v*turn.x+cross(axis,v)*turn.y+axis*dot(axis,v)*(1.-turn.x); }
 void main() {
   n = normalize(body*spun(normal));
-  own = tint.rgb;
+  skin = tint;
   gl_Position = project(place+body*(spun(point)+pivot));
 }
 
 //// craftFragment
 in vec3 n;
-in vec3 own;
+in vec4 skin; // its color, and how rough it is: the fraction
+uniform float own; // 1 in its own colors, 0 in the color of what the drone thinks
 out vec4 color;
 void main() {
-  float light = .35+.65*max(0.,dot(normalize(n),normalize(vec3(-.4,.5,.77))))+.15*max(0.,-n.z);
-  color = vec4(mix(vec3(1.,.40,.20),own,.12)*(.45+light),1.);
+  vec3 m = normalize(n), sun = normalize(vec3(-.4,.5,.77));
+  float light = .35+.65*max(0.,dot(m,sun))+.15*max(0.,-m.z);
+  float gloss = pow(max(0.,dot(m,normalize(sun-axes[2]))),mix(60.,9.,fract(skin.a)));
+  vec3 real = pow(skin.rgb*(.35+.35*m.z*step(0.,m.z)+1.15*max(0.,dot(m,sun)))+.22*gloss,vec3(1./2.2));
+  color = vec4(mix(mix(vec3(1.,.40,.20),skin.rgb,.12)*(.45+light),real,own),1.);
 }

@@ -4,7 +4,7 @@ import { LANDMARKS, TOWNS } from "./beam-labels.ts";
 import { kestrel, measure, until } from "./kestrel.ts";
 import { findPlaces, nearby, point, readPlaces, round, sightSpots } from "./kestrel-places.ts";
 import type { LatLon, Spot } from "./kestrel-places.ts";
-import { AIDS, GROUND, ROUTE, missed } from "./nav-model.ts";
+import { AIDS, GROUND, missed } from "./nav-model.ts";
 import type { Aid, Moment, Switch } from "./nav-model.ts";
 
 export interface Page {
@@ -12,6 +12,9 @@ export interface Page {
   now(): Moment | null;
   /** Metres in the area where the drone thinks it is, and where it is. */
   at(what: "estimate" | "truth"): [x: number, y: number, z: number];
+  /** The points of its route, in metres in the area. */
+  route(): { x: number; y: number; name: string }[];
+  /** Start a flight, or throw why it cannot. */
   begin(): void;
   /** Send it to a place at a height above sea level. */
   send(x: number, y: number, z: number): void;
@@ -24,11 +27,10 @@ const RATES = [1, 5, 20];
 
 export function assist(page: Page) {
   const inside = (x: number, y: number) => x > GROUND.west + 50 && x < GROUND.east - 50 && y > GROUND.south + 50 && y < GROUND.north - 50;
-  let made: Spot[] | undefined;
-  const spots = () => (made ??= [
-    ...ROUTE.map(([x, y, , name]): Spot => ({ name, kind: "landmark", at: page.area().where(x, y) })),
+  const spots = () => [
+    ...page.route().map(({ x, y, name }): Spot => ({ name, kind: "landmark", at: page.area().where(x, y) })),
     ...[...LANDMARKS, ...TOWNS].filter(({ at }) => inside(...page.area().place(...at))).map(({ name, at }): Spot => ({ name, at, kind: "landmark" })),
-  ]);
+  ];
   function here() {
     const now = page.now();
     if (!now) return null;
@@ -36,7 +38,7 @@ export function assist(page: Page) {
       flown = 100 - now.battery;
     return { at: page.area().where(x, y), cruise: 18, fuel: now.battery / 100, lasts: flown > 1 ? (100 * now.t) / flown : undefined };
   }
-  const from = ({ near_lat, near_lon }: Record<string, unknown>): LatLon => (near_lat === undefined && near_lon === undefined ? (here()?.at ?? page.area().where(ROUTE[0][0], ROUTE[0][1])) : point({ lat: near_lat, lon: near_lon }));
+  const from = ({ near_lat, near_lon }: Record<string, unknown>): LatLon => (near_lat === undefined && near_lon === undefined ? (here()?.at ?? page.area().where((GROUND.west + GROUND.east) / 2, (GROUND.south + GROUND.north) / 2)) : point({ lat: near_lat, lon: near_lon }));
   /** In the air, if need be from the start of a flight. */
   async function airborne() {
     if (!page.now() || page.now()!.over) page.begin();
@@ -48,15 +50,15 @@ export function assist(page: Page) {
     here,
     doing() {
       const now = page.now();
-      return !now ? "" : now.over ? "" : now.steered ? "Flying to the goal" : `On its route, next: ${ROUTE[now.next]?.[3] ?? "landing"}`;
+      return !now ? "" : now.over ? "" : now.steered ? "Flying to the goal" : `On its route, next: ${page.route()[now.next]?.name ?? "landing"}`;
     },
     state() {
       const now = page.now();
-      if (!now) return { status: "The flight has not begun. fly_to begins it." };
+      if (!now) return { status: "The flight has not begun. The pilot is setting its route on the map. fly_to begins it.", route: page.route().map(({ name }) => name) };
       const thought = page.area().where(...(page.at("estimate").slice(0, 2) as [number, number])),
         real = page.area().where(...(page.at("truth").slice(0, 2) as [number, number]));
       return {
-        aircraft: "quadcopter", status: now.over ? `over: ${now.outcome}` : now.steered ? "on its way to a goal the pilot gave" : "on its planned route", next_on_route: ROUTE[now.next]?.[3],
+        aircraft: "quadcopter", status: now.over ? `over: ${now.outcome}` : now.steered ? "on its way to a goal the pilot gave" : "on its planned route", next_on_route: page.route()[now.next]?.name,
         thinks_it_is_at: thought.map((v) => round(v, 5)), really_at: real.map((v) => round(v, 5)), where: nearby(spots(), real), position_error_m: round(missed(now), 1), own_estimate_of_error_m: round(now.sigma, 1),
         height_above_ground_m: round(now.height), speed_km_h: round(3.6 * Math.hypot(now.velocity[0], now.velocity[1])), battery_percent: round(now.battery), minutes_flown: round(now.t / 60, 1),
         aids: Object.fromEntries((Object.keys(AIDS) as Aid[]).map((name) => [name, `${AIDS[name]}: ${now[name].on ? (now[name].used ? "in use" : "on") : "off"}${now[name].why ? `, ${now[name].why}` : ""}`])),
@@ -70,7 +72,7 @@ export function assist(page: Page) {
       },
       async fly_to(input) {
         const [x, y] = page.area().place(...point(input));
-        if (!inside(x, y)) throw new Error("That lies outside this map, which covers San Diego Bay from Point Loma to downtown.");
+        if (!inside(x, y)) throw new Error("That lies outside this map, which covers San Diego from the bay and Point Loma to Mission Bay.");
         await airborne();
         const [lat, lon] = page.area().where(x, y),
           trip = measure(here(), { lat, lon }),

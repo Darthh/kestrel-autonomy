@@ -35,6 +35,15 @@ export interface View {
   axes: Axes;
   lens: [number, number];
 }
+/** An aircraft: where it is, how it lies, how many metres across it is drawn, and how far its rotors have turned. */
+export interface Craft {
+  p: Vec3;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  size: number;
+  spin: number;
+}
 interface Part {
   vao: WebGLVertexArrayObject;
   count: number;
@@ -63,7 +72,7 @@ export class NavScene {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    const gl = canvas.getContext("webgl2", { alpha: false, antialias: true, powerPreference: "high-performance" });
+    const gl = canvas.getContext("webgl2", { antialias: true, powerPreference: "high-performance" });
     if (!gl) throw Error("KestrelNav needs WebGL 2. Turn on graphics acceleration in the browser and reload.");
     this.gl = gl;
     this.ground = this.link(glsl.groundVertex, glsl.groundFragment);
@@ -219,10 +228,13 @@ export class NavScene {
     });
   }
 
-  draw({ eye, axes: { forward, right, up }, lens }: View, lines: Line[], drone: { p: Vec3; yaw: number; pitch: number; roll: number; size: number; spin: number }) {
+  /** `over` leaves the ground out, for a picture that lies over the real place, and paints the aircraft in their own colors. The
+   *  ground fades `haze` metres away. */
+  draw({ eye, axes: { forward, right, up }, lens }: View, lines: Line[], crafts: Craft[], over = false, haze = 11000) {
     const { gl, canvas } = this;
     gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clearColor(0.012, 0.014, 0.018, 1);
+    if (over) gl.clearColor(0, 0, 0, 0);
+    else gl.clearColor(0.012, 0.014, 0.018, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     const use = ({ program, at }: Program) => {
@@ -233,9 +245,10 @@ export class NavScene {
       gl.uniform1f(at("near"), 2);
       return at;
     };
-    if (this.mesh) {
+    if (this.mesh && !over) {
       const at = use(this.ground);
       gl.uniform4f(at("box"), GROUND.west, GROUND.south, WIDE, HIGH);
+      gl.uniform1f(at("haze"), haze);
       for (const [i, [name, texture]] of ([["photo", this.photo], ["seen", this.seen], ["water", this.water]] as const).entries()) {
         gl.activeTexture(gl.TEXTURE0 + i);
         gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -251,16 +264,19 @@ export class NavScene {
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 30, this.blocks.count);
     }
 
-    const at = use(this.craft),
-      body = axes(drone.yaw, drone.pitch, drone.roll);
-    gl.uniformMatrix3fv(at("body"), false, [...body.forward, ...body.up, ...body.right].map((v) => v * this.scale * drone.size));
-    gl.uniform3fv(at("place"), drone.p);
-    for (const part of this.parts) {
-      gl.uniform3fv(at("pivot"), part.pivot);
-      gl.uniform3fv(at("axis"), part.axis);
-      gl.uniform2f(at("turn"), Math.cos(drone.spin * part.rotor), Math.sin(drone.spin * part.rotor));
-      gl.bindVertexArray(part.vao);
-      gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
+    const at = use(this.craft);
+    gl.uniform1f(at("own"), Number(over));
+    for (const { p, yaw, pitch, roll, size, spin } of crafts) {
+      const body = axes(yaw, pitch, roll);
+      gl.uniformMatrix3fv(at("body"), false, [...body.forward, ...body.up, ...body.right].map((v) => v * this.scale * size));
+      gl.uniform3fv(at("place"), p);
+      for (const part of this.parts) {
+        gl.uniform3fv(at("pivot"), part.pivot);
+        gl.uniform3fv(at("axis"), part.axis);
+        gl.uniform2f(at("turn"), Math.cos(spin * part.rotor), Math.sin(spin * part.rotor));
+        gl.bindVertexArray(part.vao);
+        gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
+      }
     }
 
     const to = use(this.line);

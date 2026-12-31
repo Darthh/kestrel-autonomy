@@ -1,4 +1,4 @@
-// What the page of KestrelNav knows of its flight: the place, the route, and the engine that flies it (src/nav_flight.cpp in kestrel_live.wasm).
+// What the page of KestrelNav knows of its flight: the place, the plan, and the engine that flies it (src/nav_flight.cpp in kestrel_live.wasm).
 // The engine counts metres north and east of the launch point and up from the ground there. The page counts x east and y north from
 // the middle of KestrelBeam's San Diego area, and z above NAVD 88, as the photos and buildings do.
 import type { Area } from "./beam-area.ts";
@@ -6,17 +6,14 @@ import { TILE } from "./beam-area.ts";
 import type { Footprint, Vec3 } from "./beam-model.ts";
 
 export const AREA = "san-diego";
-/** Where it takes off, on the bay side of Point Loma. */
+/** Where the standard flight takes off, on the bay side of Point Loma. */
 export const HOME = { x: 2250, y: -10450 };
-/** The corners of the ground that is drawn, and that its map shows: three by two of the area's photos of 4 km. */
-export const GROUND = { west: 0, east: 12000, south: -14500, north: -6500 };
-/** Metres across the square that the engine takes, and the samples on a side: a photo, water and heights. */
-export const SPAN = 16000,
-  PHOTO = 4096,
-  WATER = 800,
-  HEIGHTS = 321;
+/** The corners of the ground that is drawn, and that its map shows: three by four of the area's photos of 4 km. */
+export const GROUND = { west: 0, east: 12000, south: -14500, north: 1500 };
+/** Metres between the photo's pixels, between the spots of water and between the heights of the map that the drone carries. */
+const GRAIN = { photo: 3.90625, water: 20, heights: 50 };
 
-/** The route: x, y, metres above the launch point, and what is there. */
+/** The standard route: x, y, metres above the launch point, and what is there. */
 export const ROUTE: [x: number, y: number, up: number, name: string][] = [
   [1280, -10560, 230, "Point Loma ridge"],
   [1020, -11250, 220, "Pacific slope"],
@@ -32,6 +29,99 @@ export const ROUTE: [x: number, y: number, up: number, name: string][] = [
   [8520, -9130, 75, "Along the bay front"],
   [8157, -9294, 60, "Tuna Harbor"],
 ];
+
+/** A point of a route: metres east and north, and how high over the ground there. */
+export interface Stop {
+  x: number;
+  y: number;
+  over: number;
+  name?: string;
+}
+/** What the pilot decides before a flight. */
+export interface Plan {
+  home: { x: number; y: number };
+  stops: Stop[];
+  /** Metres a second. */
+  speed: number;
+  wind: number;
+}
+export const standard = (area: Area): Plan => ({
+  home: { ...HOME },
+  stops: ROUTE.map(([x, y, up, name]) => ({ x, y, over: Math.round(area.height(HOME.x, HOME.y) + up - area.height(x, y)), name })),
+  speed: 18,
+  wind: 4,
+});
+/** Metres that a leg keeps over the ground, that the drone climbs to over its start, and the most points of a route. */
+export const CLEAR = 40,
+  CLIMB = 60,
+  MOST = 30;
+/** The start and each point as they are flown, with heights above NAVD 88: a leg that would pass less than CLEAR over the ground is
+ *  raised, and no point is lower than 10 m over the start, which is the floor of the drone's safety monitor (kLowestPlan). */
+export function flown(area: Area, { home, stops }: Plan): Vec3[] {
+  const floor = area.height(home.x, home.y) + 10,
+    points = [{ ...home, over: CLIMB }, ...stops].map(({ x, y, over }): Vec3 => [x, y, Math.max(floor, area.height(x, y) + over)]);
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]],
+      steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 25) || 1;
+    let short = 0;
+    for (let k = 0; k <= steps; k++) {
+      const [x, y, z] = a.map((v, axis) => v + ((b[axis] - v) * k) / steps);
+      short = Math.max(short, area.height(x, y) + CLEAR - z);
+    }
+    (a[2] += short), (b[2] += short);
+  }
+  return points;
+}
+/** How long a plan is in metres, and how long it takes in seconds. */
+export function trip(area: Area, plan: Plan) {
+  const points = flown(area, plan);
+  const metres = points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - points[i][0], p[1] - points[i][1]), 0);
+  // It slows down for its corners, and takes off and lands upright.
+  return { metres, seconds: metres / plan.speed + 5 * plan.stops.length + 90 };
+}
+/** Percent of the battery that a second takes at a speed, and what the drone keeps for itself after the way home (scenario.hpp). */
+const HOVER = 0.03,
+  DRAG = 0.00005,
+  RESERVE = 12;
+/** Metres from a start, north to south or east to west, that the drone's map can reach. */
+const REACH = 12000;
+/** Metres that a start and a landing need to the next building. */
+const ROOM = 10;
+/** Metres from a place to the outline of a building, 0 inside. */
+export function away({ ring }: Pick<Footprint, "ring">, x: number, y: number) {
+  let least = Infinity,
+    inside = false;
+  ring.forEach(([bx, by], i) => {
+    const [ax, ay] = ring.at(i - 1)!,
+      share = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
+    least = Math.min(least, Math.hypot(x - ax - share * (bx - ax), y - ay - share * (by - ay)));
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+  });
+  return inside ? 0 : least;
+}
+/** What keeps a plan from being flown, in words for its pilot, or "". */
+export function flaw(area: Area, plan: Plan, buildings: Footprint[], wet: (x: number, y: number) => boolean) {
+  const { home, stops, speed } = plan,
+    points = flown(area, plan),
+    end = stops.at(-1);
+  if (!end) return "Select the map to set the first point.";
+  const blocked = ({ x, y }: { x: number; y: number }) => buildings.some((part) => away(part, x, y) < ROOM);
+  if (wet(home.x, home.y)) return "The start is on water. Drag it to open ground.";
+  if (blocked(home)) return "The start is too close to a building. Drag it to open ground.";
+  const share = (HOVER + DRAG * speed * speed) / speed; // of the battery for a metre
+  let left = 100 - 90 * HOVER;
+  for (const [i, { x, y }] of stops.entries()) {
+    if (Math.max(Math.abs(x - home.x), Math.abs(y - home.y)) > REACH) return `Point ${i + 1} is more than ${REACH / 1000} km from the start, past the edge of the drone's map. Move it closer.`;
+    const z = points[i + 1][2],
+      wall = buildings.filter((part) => part.top > z - 10 && away(part, x, y) < ROOM).reduce((top, part) => Math.max(top, part.top), 0);
+    if (wall) return `Point ${i + 1} is inside or beside a building. Move it, or set it to ${Math.ceil(wall + 15 - area.height(x, y))} m or higher.`;
+    left -= (Math.hypot(x - points[i][0], y - points[i][1]) + 5 * speed) * share;
+    if (left < RESERVE + 6 + (Math.hypot(x - home.x, y - home.y) + (z - points[0][2] + CLIMB + 15) * speed) * share) return `The battery does not last to point ${i + 1} and home again. Shorten the route.`;
+  }
+  if (wet(end.x, end.y)) return "The last point is on water. The drone lands there, so drag it to open ground.";
+  if (blocked(end)) return "The last point is too close to a building to land. Drag it to open ground.";
+  return "";
+}
 
 /** What can be switched, and what each is called on the screen. */
 export const AIDS = { gps: "GPS", vo: "Visual odometry", flow: "Optical flow", terrain: "Terrain matching", map: "Photo matching" };
@@ -77,19 +167,22 @@ export interface Moment extends Record<Aid, AidState> {
 /** Metres between the estimate and the truth over the ground. */
 export const missed = ({ truth, estimate }: Pick<Moment, "truth" | "estimate">) => Math.hypot(truth[0] - estimate[0], truth[1] - estimate[1]);
 
-/** The scenario of the flight. `towers` are the buildings that it can hit and does not know of. */
-export function scenario(towers: string) {
-  const waypoints = ROUTE.map(([x, y, up]) => `${y - HOME.y} ${x - HOME.x} ${up}`).join(", ");
+/** The scenario of a flight. `towers` are the buildings that it can hit and does not know of. */
+export function scenario(area: Area, plan: Plan, towers: string) {
+  const { home, speed, wind } = plan,
+    datum = area.height(home.x, home.y),
+    [start, ...points] = flown(area, plan),
+    metres = (v: number) => String(Math.round(v * 10) / 10);
   return `name = kestrel_nav
 duration = 3600
-altitude = 60
-cruise_speed = 18
-fence_radius = 11000
-waypoints = ${waypoints}
+altitude = ${metres(start[2] - datum)}
+cruise_speed = ${speed}
+fence_radius = 18000
+waypoints = ${points.map(([x, y, z]) => [y - home.y, x - home.x, z - datum].map(metres).join(" ")).join(", ")}
 mission_end = land
-battery_drain_hover = 0.03
-battery_drain_speed2 = 0.00005
-wind_speed = 4
+battery_drain_hover = ${HOVER}
+battery_drain_speed2 = ${DRAG}
+wind_speed = ${wind}
 gps_outages = 0-3600
 optical_flow = 1
 flow_sigma = 0.004
@@ -107,33 +200,43 @@ building_clearance = 10
 ${towers && `buildings = ${towers}\n`}`;
 }
 
-/** The buildings near the route as the engine's `buildings` key, the tallest first. */
-export function towers(parts: Footprint[], datum: number) {
-  const out: string[] = [];
-  for (const { base, top, ring } of parts.sort((a, b) => b.top - a.top).slice(0, 10000)) {
+/** The buildings that a flight can meet as the engine's `buildings` key, the tallest first: those near its low legs, and what is tall
+ *  anywhere, for a pilot who sends it elsewhere. */
+export function towers(area: Area, plan: Plan, buildings: Footprint[]) {
+  const { home } = plan,
+    datum = area.height(home.x, home.y),
+    near = nearRoute(area, plan),
+    out: string[] = [];
+  const met = buildings.filter(({ ring, base, top }) => top - base > 25 || near(ring[0]));
+  for (const { base, top, ring } of met.sort((a, b) => b.top - a.top).slice(0, 10000)) {
     out.push((base - datum).toFixed(1), (top - datum).toFixed(1), String(ring.length));
-    for (const [x, y] of ring) out.push((y - HOME.y).toFixed(1), (x - HOME.x).toFixed(1));
+    for (const [x, y] of ring) out.push((y - home.y).toFixed(1), (x - home.x).toFixed(1));
   }
   return out.join(" ");
 }
-/** Whether a building stands within `reach` metres of the route, where that is low enough to meet it. */
-export function nearRoute(ring: readonly (readonly number[])[], reach = 700) {
-  const [x, y] = ring[0];
-  return ROUTE.slice(6).some(([bx, by], i) => {
-    const [ax, ay] = ROUTE[i + 5],
-      along = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
-    return Math.hypot(x - ax - along * (bx - ax), y - ay - along * (by - ay)) < reach;
-  });
+/** Tells whether a place is within `reach` metres of the route, where that is low enough to meet a building. */
+export function nearRoute(area: Area, plan: Plan, reach = 700) {
+  const points = flown(area, plan),
+    over = points.map(([x, y, z]) => z - area.height(x, y));
+  const low = points.flatMap((b, i) => (i && Math.min(over[i - 1], over[i]) < 120 ? [{ ring: [points[i - 1], b].map(([x, y]): [number, number] => [x, y]) }] : []));
+  return ([x, y]: readonly number[]) => low.some((leg) => away(leg, x, y) < reach);
 }
+/** What the drone's map is made of, for all of GROUND from its north-west corner: the photo in grey, and the water, 0 to 255. */
+export interface Chart {
+  grey: Uint8Array;
+  water: Uint8Array;
+}
+export const chartSize = (grain: "photo" | "water") => [(GROUND.east - GROUND.west) / GRAIN[grain], (GROUND.north - GROUND.south) / GRAIN[grain]];
 
 export class NavEngine {
   declare engine: KestrelModule;
-  /** Height of the launch point above NAVD 88. */
-  declare datum: number;
+  /** Where the flight begins, and the height of the ground there above NAVD 88. */
+  home = HOME;
+  datum = 0;
   private config = "";
   private lines = 0;
-  constructor(engine: KestrelModule, area: Area) {
-    Object.assign(this, { engine, datum: area.height(HOME.x, HOME.y) });
+  constructor(engine: KestrelModule) {
+    this.engine = engine;
   }
   /** Bytes for the engine to read. The place is good until the next call. */
   private room(bytes: number) {
@@ -146,17 +249,32 @@ export class NavEngine {
   private must(failed: number) {
     if (failed) throw new Error(this.engine.ccall("kl_error", "string", [], []));
   }
-  /** Hand over the map that the drone carries: grey levels and water (0 to 255), row by row from the north-west, and the ground. */
-  load(area: Area, grey: Uint8Array, water: Uint8Array, buildings: Footprint[]) {
-    const room = this.room(PHOTO ** 2 + WATER ** 2 + 2 * HEIGHTS ** 2),
-      heights = new Int16Array(HEIGHTS ** 2),
-      at = (k: number) => ((k + 0.5) / HEIGHTS - 0.5) * SPAN;
-    for (let row = 0; row < HEIGHTS; row++) for (let col = 0; col < HEIGHTS; col++) heights[row * HEIGHTS + col] = Math.round(10 * area.height(HOME.x + at(col), HOME.y - at(row)));
-    room.set(grey);
-    room.set(water, PHOTO ** 2);
-    room.set(new Uint8Array(heights.buffer), PHOTO ** 2 + WATER ** 2);
-    this.must(this.call("nav_site", PHOTO, WATER, HEIGHTS, SPAN));
-    this.config = scenario(towers(buildings.filter(({ ring }) => nearRoute(ring)), this.datum));
+  /** Hand over a plan and the square of the map round its start that the drone carries: the photo, the water and the ground. */
+  load(area: Area, chart: Chart, plan: Plan, buildings: Footprint[]) {
+    const { home, stops } = plan;
+    [this.home, this.datum] = [home, area.height(home.x, home.y)];
+    // Wide enough for every point, in steps that all three grids divide.
+    const far = Math.max(...stops.map(({ x, y }) => Math.max(Math.abs(x - home.x), Math.abs(y - home.y)))),
+      span = Math.max(16000, 1000 * Math.ceil((2 * far + 400) / 1000)),
+      sides = [span / GRAIN.photo, span / GRAIN.water, span / GRAIN.heights + 1],
+      room = this.room(sides[0] ** 2 + sides[1] ** 2 + 2 * sides[2] ** 2);
+    /** A square of one of the chart's grids; where there is none of it, `none`. */
+    const cut = (grid: Uint8Array, grain: "photo" | "water", side: number, none: number, to: number) => {
+      const [wide, high] = chartSize(grain),
+        left = Math.round((home.x - span / 2 - GROUND.west) / GRAIN[grain]),
+        top = Math.round((GROUND.north - home.y - span / 2) / GRAIN[grain]),
+        [from, until] = [Math.max(0, left), Math.min(wide, left + side)];
+      room.fill(none, to, to + side ** 2);
+      for (let row = Math.max(0, -top); row < Math.min(side, high - top); row++) room.set(grid.subarray((top + row) * wide + from, (top + row) * wide + until), to + row * side + from - left);
+    };
+    cut(chart.grey, "photo", sides[0], 127, 0); // where there is no photo there is nothing to match
+    cut(chart.water, "water", sides[1], 0, sides[0] ** 2);
+    const heights = new Int16Array(sides[2] ** 2),
+      at = (k: number) => ((k + 0.5) / sides[2] - 0.5) * span;
+    for (let row = 0; row < sides[2]; row++) for (let col = 0; col < sides[2]; col++) heights[row * sides[2] + col] = Math.round(10 * area.height(home.x + at(col), home.y - at(row)));
+    room.set(new Uint8Array(heights.buffer), sides[0] ** 2 + sides[1] ** 2);
+    this.must(this.call("nav_site", ...sides, span));
+    this.config = scenario(area, plan, towers(area, plan, buildings));
   }
   start(seed: number) {
     this.must(this.call("nav_new", this.config, seed));
@@ -171,7 +289,7 @@ export class NavEngine {
   }
   use = (name: Switch, on: boolean) => this.call("nav_use", name, Number(on));
   /** Send it to a place, `z` metres above NAVD 88. False where it may not go. */
-  go = (x: number, y: number, z: number) => this.call("nav_go", y - HOME.y, x - HOME.x, z - this.datum) === 1;
+  go = (x: number, y: number, z: number) => this.call("nav_go", y - this.home.y, x - this.home.x, z - this.datum) === 1;
   resume = () => this.call("nav_resume");
   /** The radar altimeter's last profile, dB above the noise for each 1.5 m. */
   profile() {
@@ -184,11 +302,11 @@ export class NavEngine {
       out = new Float32Array(6 * heap[at]);
     // Each is a base, a top, the number of its corners, which is four, and their north and east: the first is the south-west one
     // and the third the one across from it.
-    for (let i = 0, k = at + 1; i < out.length; i += 6, k += 11) out.set([heap[k + 4] + HOME.x, heap[k + 3] + HOME.y, heap[k + 8] + HOME.x, heap[k + 7] + HOME.y, heap[k] + this.datum, heap[k + 1] + this.datum], i);
+    for (let i = 0, k = at + 1; i < out.length; i += 6, k += 11) out.set([heap[k + 4] + this.home.x, heap[k + 3] + this.home.y, heap[k + 8] + this.home.x, heap[k + 7] + this.home.y, heap[k] + this.datum, heap[k + 1] + this.datum], i);
     return out;
   }
   /** A place of the engine's in the page's metres. */
-  place = ([north, east, up]: Place): Vec3 => [east + HOME.x, north + HOME.y, up + this.datum];
+  place = ([north, east, up]: Place): Vec3 => [east + this.home.x, north + this.home.y, up + this.datum];
 
   loadNet(file: Uint8Array) {
     this.room(file.length).set(file);
@@ -206,25 +324,32 @@ export class NavEngine {
   }
 }
 
-/** The tiles, 1 km each, whose buildings may stand near the low part of the route. */
-export function cityTiles(area: Area) {
-  const tiles = Array.from({ length: area.cols * area.rows }, (_, i) => i).filter(area.kind);
-  return tiles.filter((tile) => nearRoute([area.middle(tile)], 700 + 0.71 * TILE));
+/** The tiles, 1 km each, whose buildings may stand near the low legs of a route, its start or its points. */
+export function cityTiles(area: Area, plan: Plan) {
+  const near = nearRoute(area, plan, 700 + 0.71 * TILE),
+    ends = [plan.home, ...plan.stops];
+  return Array.from({ length: area.cols * area.rows }, (_, i) => i).filter((tile) => {
+    const [x, y] = area.middle(tile);
+    return area.built(tile) && (near([x, y]) || ends.some((p) => Math.max(Math.abs(p.x - x), Math.abs(p.y - y)) < 0.5 * TILE + ROOM));
+  });
 }
 
 /** What the page asks for. */
 export type Ask =
   | { do: "load"; eyes: boolean }
-  | { do: "start"; seed: number }
+  | { do: "check"; plan: Plan }
+  | { do: "start"; plan: Plan; seed: number }
   | { do: "rate"; rate: number }
   | { do: "use"; name: Switch; on: boolean }
   | { do: "go"; x: number; y: number; z: number }
   | { do: "resume" }
   | { do: "look"; x: number; y: number; wide: number }
-  | { do: "compare"; seed: number; name: string; off: Switch[] };
+  | { do: "compare"; plan: Plan; seed: number; name: string; off: Switch[] };
 /** What comes back. */
 export type Tell =
-  | { tell: "ready"; datum: number; classes: string[] }
+  | { tell: "ready"; classes: string[] }
+  /** What is wrong with the plan that was asked about, or "". */
+  | { tell: "checked"; plan: Plan; flaw: string }
   | { tell: "moment"; moment: Moment; profile: Float32Array; blocks: Float32Array<ArrayBuffer> | null }
   | { tell: "refused" }
   | { tell: "picture"; image: ImageBitmap; x: number; y: number; wide: number; corners: number[]; found: Found[] }
