@@ -799,6 +799,7 @@ struct SwarmWorld::Impl {
     for (std::size_t i = 0; i < un; ++i) {
       if (!running(i)) continue;
       std::vector<Neighbour> known;
+      known.reserve(un + aircraftCount());
       for (std::size_t j = 0; j < un; ++j) {
         if (j == i) continue;
         auto& [heard_at, beacon] = last_beacon[i * un + j];
@@ -1367,6 +1368,7 @@ struct SwarmWorld::Impl {
       events.push_back({t, id, "recall", "released unfinished lanes and requested return to base"});
     }
     bool any = false;
+    std::vector<Vec3> others;  // whose wake may reach the drone
     for (std::size_t i = 0; i < un; ++i) {
       if (running(i) && t >= fail_at[i]) {
         alive[i] = 0;
@@ -1391,11 +1393,11 @@ struct SwarmWorld::Impl {
         }
       }
       if (s.rotor_wakes && running(i)) {
-        std::vector<Vec3> others;
+        others.clear();
         for (std::size_t j = 0; j < un; ++j) {
           if (j != i && airborne(j) && !agents[j]->mission().wingMode()) others.push_back(agents[j]->truth().p);
         }
-        agents[i]->setRotorWakes(std::move(others));
+        agents[i]->setRotorWakes(others);
       }
       if (running(i)) any = agents[i]->step() || any;
       if (s.battery_swap > 0.0) any = changePack(i) || any;
@@ -1409,12 +1411,19 @@ struct SwarmWorld::Impl {
     }
     deliver();
     if (!s.gps_jammers_known) shareJamming();
+    std::vector<Vec3>& flying = others;  // done with for this step
+    flying.clear();
+    for (std::size_t i = 0; i < un; ++i) {
+      if (airborne(i)) flying.push_back(agents[i]->truth().p);
+    }
+    double closest = std::numeric_limits<double>::infinity();  // squared
+    for (std::size_t i = 0; i < flying.size(); ++i) {
+      for (std::size_t j = i + 1; j < flying.size(); ++j) closest = std::min(closest, (flying[i] - flying[j]).squaredNorm());
+    }
+    min_separation = std::min(min_separation, std::sqrt(closest));
     for (std::size_t i = 0; i < un; ++i) {
       if (!running(i)) continue;
       max_error[i] = std::max(max_error[i], (agents[i]->truth().p - agents[i]->navigation().state().p).head<2>().norm());
-      for (std::size_t j = i + 1; j < un; ++j) {
-        if (airborne(i) && airborne(j)) min_separation = std::min(min_separation, (agents[i]->truth().p - agents[j]->truth().p).norm());
-      }
       bool lost = false;  // out of well clear from any aircraft
       for (std::size_t a = 0; a < aircraftCount() && airborne(i); ++a) {
         if (!aircraftFlying(a)) continue;

@@ -37,12 +37,13 @@ Rotorcraft::Rotorcraft(const RotorSpec& spec) : spec_(spec) {
   for (int i = 0; i < n; ++i) {
     const double angle = kPi / n + 2.0 * kPi * i / n;  // X layout: no rotor straight ahead
     const double spin = i % 2 == 0 ? 1.0 : -1.0;
+    arms_.emplace_back(spec_.arm * std::cos(angle) - spec_.cg.x(), spec_.arm * std::sin(angle) - spec_.cg.y(), -spec_.rotor_height);
     B_.col(i) << 1.0, spec_.cg.y() - spec_.arm * std::sin(angle), spec_.arm * std::cos(angle) - spec_.cg.x(), spec_.yaw_moment * spin;
   }
   efficiency_.assign(static_cast<std::size_t>(n), 1.0);
   assumed_ = efficiency_;
   thrust_.assign(static_cast<std::size_t>(n), 0.0);
-  model_ = model_avg_ = thrust_;
+  model_ = model_avg_ = mixed_ = thrust_;
   const double r = spec_.rotor_radius;
   tip_per_root_newton_ = 1.0 / std::sqrt(spec_.propeller.ct * kSeaLevelDensity * kPi * r * r);
   rotor_inertia_ = 6e-5 * std::pow(r / 0.12, 5);  // a 24 cm propeller and its motor bell, scaled
@@ -63,6 +64,7 @@ void Rotorcraft::updateAllocation() {
   const Eigen::MatrixXd pinv = Bt.completeOrthogonalDecomposition().pseudoInverse();
   alloc_ = Eigen::MatrixXd::Zero(spec_.rotors, 4);
   alloc_.leftCols(rows) = pinv;
+  coll_ = alloc_ * Eigen::Vector4d(1.0, 0.0, 0.0, 0.0);
 }
 
 void Rotorcraft::failRotor(int i, double efficiency, bool reported) {
@@ -77,31 +79,30 @@ void Rotorcraft::reportRotor(int i, double efficiency) {
   updateAllocation();
 }
 
-std::vector<double> Rotorcraft::allocate(double thrust, const Vec3& torque) const {
+const std::vector<double>& Rotorcraft::allocate(double thrust, const Vec3& torque) {
   const int n = spec_.rotors;
   const double t_max = t_max_ * supply_;
-  const Eigen::VectorXd base = alloc_ * Eigen::Vector4d(thrust, torque.x(), torque.y(), 0.0);
-  const Eigen::VectorXd yaw = alloc_ * Eigen::Vector4d(0.0, 0.0, 0.0, torque.z());
-  const Eigen::VectorXd coll = alloc_ * Eigen::Vector4d(1.0, 0.0, 0.0, 0.0);
+  base_.noalias() = alloc_ * Eigen::Vector4d(thrust, torque.x(), torque.y(), 0.0);
+  yaw_.noalias() = alloc_ * Eigen::Vector4d(0.0, 0.0, 0.0, torque.z());
   // Shift the collective to bring roll/pitch inside the limits, if any shift can.
   double lo = -std::numeric_limits<double>::infinity(), hi = std::numeric_limits<double>::infinity();
   for (int i = 0; i < n; ++i) {
-    if (coll(i) < 1e-9) continue;
-    lo = std::max(lo, (0.0 - base(i)) / coll(i));
-    hi = std::min(hi, (t_max - base(i)) / coll(i));
+    if (coll_(i) < 1e-9) continue;
+    lo = std::max(lo, (0.0 - base_(i)) / coll_(i));
+    hi = std::min(hi, (t_max - base_(i)) / coll_(i));
   }
   const double shift = lo <= hi ? std::clamp(0.0, lo, hi) : 0.5 * (lo + hi);
-  Eigen::VectorXd u = base + shift * coll;
+  Eigen::VectorXd& u = base_;
+  u += shift * coll_;
   // Then as much of the yaw torque as fits.
   double k = 1.0;
   for (int i = 0; i < n; ++i) {
-    if (yaw(i) > 1e-12) k = std::min(k, std::max(0.0, t_max - u(i)) / yaw(i));
-    if (yaw(i) < -1e-12) k = std::min(k, std::max(0.0, u(i)) / -yaw(i));
+    if (yaw_(i) > 1e-12) k = std::min(k, std::max(0.0, t_max - u(i)) / yaw_(i));
+    if (yaw_(i) < -1e-12) k = std::min(k, std::max(0.0, u(i)) / -yaw_(i));
   }
-  u += std::max(0.0, k) * yaw;
-  std::vector<double> out(static_cast<std::size_t>(n));
-  for (int i = 0; i < n; ++i) out[static_cast<std::size_t>(i)] = std::clamp(u(i), 0.0, t_max);
-  return out;
+  u += std::max(0.0, k) * yaw_;
+  for (int i = 0; i < n; ++i) mixed_[static_cast<std::size_t>(i)] = std::clamp(u(i), 0.0, t_max);
+  return mixed_;
 }
 
 void Rotorcraft::wrench(const std::vector<double>& thrust, double& total, Vec3& torque) const {
@@ -124,9 +125,10 @@ void Rotorcraft::step(const Vec3& thrust_cmd, double yaw, double mass_factor, do
   const double motor = spec_.motor_tau > 0.0 ? std::min(1.0, h / spec_.motor_tau) : 1.0;
   thrust_avg_.setZero();
   std::fill(model_avg_.begin(), model_avg_.end(), 0.0);
+  const bool asked = thrust_cmd.norm() > 1e-3;
+  Mat3 Rd = attitudeFor(asked ? thrust_cmd : Vec3(-R_.col(2)), yaw);
   for (int s = 0; s < kSubsteps; ++s) {
-    const Vec3 up = thrust_cmd.norm() > 1e-3 ? thrust_cmd : Vec3(-R_.col(2));
-    const Mat3 Rd = attitudeFor(up, yaw);
+    if (!asked && s > 0) Rd = attitudeFor(-R_.col(2), yaw);  // no thrust, no wish: as it leans now
     // Tilt and heading are controlled apart (as PX4 does): the thrust axis is turned onto the
     // wanted one by the shortest rotation, and the heading error, whatever its size, only
     // ever asks for yaw. Without a heading (yaw lost), the yaw rate is left alone.
@@ -194,7 +196,6 @@ void Rotorcraft::start(const Mat3& attitude, const Vec3& rates, const std::vecto
 }
 
 void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Vec3& J, double motor, double thrust_gain, double h) {
-  std::vector<double> actual(thrust_.size());
   const auto follow = [&](double& thrust, double wanted) {
     if (spec_.rotorpy) {
       thrust = sq(std::sqrt(thrust) + (std::sqrt(wanted) - std::sqrt(thrust)) * motor);  // rotor speed lags, not thrust
@@ -204,7 +205,6 @@ void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Ve
   };
   for (std::size_t i = 0; i < thrust_.size(); ++i) {
     follow(thrust_[i], efficiency_[i] * cmd[i]);
-    actual[i] = thrust_[i] * thrust_gain;
     follow(model_[i], cmd[i]);
     model_avg_[i] += model_[i] / kSubsteps;
   }
@@ -212,6 +212,8 @@ void Rotorcraft::integrate(const std::vector<double>& cmd, double mass, const Ve
   if (spec_.aero) {
     aerodynamics(thrust_gain, h, force, tau);
   } else {
+    std::vector<double> actual = thrust_;
+    for (double& thrust : actual) thrust *= thrust_gain;
     double total = 0.0;
     wrench(actual, total, tau);
     force.z() = -total;
@@ -244,8 +246,8 @@ void Rotorcraft::aerodynamics(double thrust_gain, double h, Vec3& force, Vec3& t
   double spin = 0.0, power = 0.0;
   for (int i = 0; i < n; ++i) {
     const double still = thrust_[static_cast<std::size_t>(i)];  // N in still air: the square of rotor speed
-    const double side = i % 2 == 0 ? 1.0 : -1.0, angle = kPi / n + 2.0 * kPi * i / n;
-    const Vec3 arm(spec_.arm * std::cos(angle) - spec_.cg.x(), spec_.arm * std::sin(angle) - spec_.cg.y(), -spec_.rotor_height);
+    const double side = i % 2 == 0 ? 1.0 : -1.0;
+    const Vec3& arm = arms_[static_cast<std::size_t>(i)];
     const Vec3 v = u + w_.cross(arm);
     const double tip = tip_per_root_newton_ * std::sqrt(still);
     const bool blades = still > 0.02 * hover && !spec_.rotorpy;
@@ -293,12 +295,13 @@ double groundEffectGain(double height, double rotor_radius) {
 
 double rotorWake(double above, double lateral, const RotorSpec& spec, double mass_factor) {
   if (above <= 0.0) return 0.0;
+  const double r0 = std::sqrt(static_cast<double>(spec.rotors)) * spec.rotor_radius / std::sqrt(2.0);
+  const double width = r0 + 0.1 * above;
+  if (lateral > 39.0 * width) return 0.0;  // as the exp() below: a double has nothing smaller
   const double disc = spec.rotors * kPi * spec.rotor_radius * spec.rotor_radius;
   const double v_induced = std::sqrt(spec.mass * mass_factor * kGravity / (2.0 * Rotorcraft::kSeaLevelDensity * disc));
   // The wake contracts to 1/sqrt(2) of the equivalent disc, then spreads at about 6 degrees;
   // its centreline speed falls as the wake widens (momentum flux is conserved).
-  const double r0 = std::sqrt(static_cast<double>(spec.rotors)) * spec.rotor_radius / std::sqrt(2.0);
-  const double width = r0 + 0.1 * above;
   const double centre = 2.0 * v_induced * r0 / width;
   return centre * std::exp(-0.5 * (lateral / width) * (lateral / width));
 }

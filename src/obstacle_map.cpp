@@ -21,6 +21,9 @@ double at(std::uint64_t key, int shift) {
   return static_cast<double>(static_cast<std::int64_t>(key >> shift & (2 * kHalf - 1)) - kHalf) * ObstacleMap::kCell;
 }
 
+// Which bit of the 65,536 is a cell's (Fibonacci hashing).
+std::uint64_t bitOf(std::uint64_t key) { return key * 0x9E3779B97F4A7C15ULL >> 48; }
+
 void sortUnique(std::vector<std::uint64_t>& keys) {
   std::sort(keys.begin(), keys.end());
   keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
@@ -35,14 +38,19 @@ void ObstacleMap::add(const Vec3& origin, const std::vector<Beam>& sweep) {
     // Up to a cell short of the end: a wall also fills the cells just in front of where it was hit.
     const int steps = static_cast<int>(std::floor(((b.end - origin).norm() - kCell) / (0.5 * kCell)));
     const Vec3 step = 0.5 * kCell * (b.end - origin).normalized();
+    std::uint64_t last = ~std::uint64_t{0};  // no cell: a beam takes about two steps in each
     for (int i = 0; i <= steps; ++i) {
       const std::uint64_t key = keyOf(origin + i * step);
-      if (score_.count(key) > 0) passed.push_back(key);
+      if (key == last) continue;
+      last = key;
+      const std::uint64_t bit = bitOf(key);
+      if ((maybe_[bit >> 6] >> (bit & 63) & 1U) != 0 && score_.count(key) > 0) passed.push_back(key);
     }
   }
   sortUnique(echoes);
   sortUnique(passed);
   for (const std::uint64_t key : echoes) {
+    maybe_[bitOf(key) >> 6] |= std::uint64_t{1} << (bitOf(key) & 63);
     int& score = score_[key];
     const bool was = score >= kOccupied;
     score = std::min(score + kEcho, kMost);

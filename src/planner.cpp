@@ -128,15 +128,23 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
   // Cells are blocked with half a cell diagonal of extra margin, so the straight segment
   // between two neighbouring free cells still keeps `margin` from every zone.
   const double cell_margin = margin + 0.75 * cell;
+  std::vector<double> depths(cost.size(), std::numeric_limits<double>::quiet_NaN());  // NaN: not asked yet
+  const auto depthAt = [&](int i, int j) {
+    double& depth = depths[index(i, j)];
+    if (std::isnan(depth)) depth = zoneDepth(at(i, j), zones, cell_margin, t);
+    return depth;
+  };
   bool found = false;
   while (!open.empty()) {
-    const std::size_t cur = std::get<2>(open.top());
+    const auto [f, h, cur] = open.top();
     open.pop();
     const int ci = static_cast<int>(cur / static_cast<std::size_t>(ny)), cj = static_cast<int>(cur % static_cast<std::size_t>(ny));
     if (ci == gi && cj == gj) {
       found = true;
       break;
     }
+    if (f > cost[cur] + h) continue;  // reached more cheaply since
+    const double depth = depthAt(ci, cj);
     for (int di = -1; di <= 1; ++di) {
       for (int dj = -1; dj <= 1; ++dj) {
         const int ni = ci + di, nj = cj + dj;
@@ -144,19 +152,19 @@ std::vector<Vec2> planPath(const Vec2& start, const Vec2& goal, const std::vecto
         // Zone cells are blocked. The one exception is escaping a start inside a zone: a move
         // may enter a zone cell only if it is strictly shallower than the current cell, so an
         // escape always heads outward and a path that has left a zone cannot re-enter it.
-        const double depth_next = zoneDepth(at(ni, nj), zones, cell_margin, t);
+        const double depth_next = depthAt(ni, nj);
         // The goal cell is always enterable: the goal itself was checked against `margin` above,
         // and the cell's centre may still fall inside the wider grid margin.
         const bool goal_cell = ni == gi && nj == gj;
-        if (!goal_cell && depth_next > 0.0 && depth_next >= zoneDepth(at(ci, cj), zones, cell_margin, t)) continue;
+        if (!goal_cell && depth_next > 0.0 && depth_next >= depth) continue;
         double step = cell * std::hypot(di, dj);
         if (weigh && coveredByAny(0.5 * (at(ci, cj) + at(ni, nj)), costly, t)) step *= 1.0 + costly_weight;
         const std::size_t next = index(ni, nj);
         if (cost[cur] + step < cost[next]) {
           cost[next] = cost[cur] + step;
           parent[next] = cur;
-          const double h = (at(ni, nj) - goal).norm();
-          open.emplace(cost[next] + h, h, next);
+          const double left = (at(ni, nj) - goal).norm();
+          open.emplace(cost[next] + left, left, next);
         }
       }
     }

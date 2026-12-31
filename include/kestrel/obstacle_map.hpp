@@ -37,6 +37,9 @@ class ObstacleMap {
  private:
   Vec2 home_;
   std::unordered_map<std::uint64_t, int> score_;
+  // A bit for every cell that ever had an echo, by its hash. Nearly all that a beam passes through is empty air,
+  // and this says so without a search. A bit may be shared, or left over: then the search decides.
+  std::vector<std::uint64_t> maybe_ = std::vector<std::uint64_t>(1024);
   bool changed_ = false;
 };
 

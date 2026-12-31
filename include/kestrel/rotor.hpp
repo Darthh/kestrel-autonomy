@@ -109,7 +109,8 @@ class Rotorcraft {
 
   // The mixer: per-rotor thrusts (N) for a collective thrust (N) and body torques (N m),
   // within [0, max]. Thrust and roll/pitch come first; yaw takes what is left.
-  std::vector<double> allocate(double thrust, const Vec3& torque) const;
+  // The result is good until the next call: this runs 800 times a second, and allocates nothing.
+  const std::vector<double>& allocate(double thrust, const Vec3& torque);
   // Collective thrust (N) and body torque (N m) that per-rotor thrusts produce.
   void wrench(const std::vector<double>& thrust, double& total, Vec3& torque) const;
 
@@ -126,6 +127,9 @@ class Rotorcraft {
   double t_max_ = 0.0;
   Eigen::Matrix<double, 4, Eigen::Dynamic> B_;      // wrench from rotor thrusts
   Eigen::Matrix<double, Eigen::Dynamic, 4> alloc_;  // pseudo-inverse over working rotors
+  Eigen::VectorXd base_, yaw_, coll_;  // N per rotor: for thrust, roll and pitch; for yaw; and for a newton of thrust
+  std::vector<double> mixed_;          // N, what allocate() returned last
+  std::vector<Vec3> arms_;             // m, from the centre of mass to each rotor
   std::vector<double> efficiency_;  // what each rotor gives
   std::vector<double> assumed_;     // what the controller allocates for
   std::vector<double> thrust_;  // N, actual (after the motor lag and any failure)

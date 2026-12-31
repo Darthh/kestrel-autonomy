@@ -179,7 +179,7 @@ class AgentSim {
   // The latest position beacons heard from other vehicles, for collision avoidance.
   void setNeighbours(std::vector<Neighbour> neighbours);
   // Where the other rotor-borne vehicles are (truth), for their downwash on this one.
-  void setRotorWakes(std::vector<Vec3> others);
+  void setRotorWakes(const std::vector<Vec3>& others);
   AgentStatus status() const;
   const CameraNav* cameraNav() const;  // none without camera_flight
   const RadarAltimeter* radar() const;  // none without radar_altimeter

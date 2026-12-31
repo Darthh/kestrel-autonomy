@@ -14,6 +14,7 @@ constexpr double kCell = 50.0;         // m
 constexpr double kMaxSpan = 60000.0;   // m each way: bounds the index grid
 constexpr double kMaxWidth = 2000.0;   // m, one building: bounds the cells it is listed in
 constexpr double kInf = std::numeric_limits<double>::infinity();
+constexpr double kHair = 1e-6;         // m: more than rounding can put a wall outside its box
 
 using polygon::cross;
 
@@ -66,6 +67,7 @@ Buildings::Buildings(std::vector<Building> list) : list_(std::move(list)) {
   if ((high - low_).maxCoeff() > kMaxSpan) throw std::invalid_argument("buildings lie too far apart");
   rows_ = static_cast<int>((high.x() - low_.x()) / kCell) + 1;
   cols_ = static_cast<int>((high.y() - low_.y()) / kCell) + 1;
+  boxes_.reserve(list_.size());
   cells_.resize(static_cast<std::size_t>(rows_) * static_cast<std::size_t>(cols_));
   for (std::size_t k = 0; k < list_.size(); ++k) {
     Vec2 a = Vec2::Constant(kInf), b = Vec2::Constant(-kInf);
@@ -74,6 +76,7 @@ Buildings::Buildings(std::vector<Building> list) : list_(std::move(list)) {
       b = b.cwiseMax(p);
     }
     if ((b - a).maxCoeff() > kMaxWidth) throw std::invalid_argument("a building is at most 2 km across");
+    boxes_.push_back({a - Vec2::Constant(kHair), b + Vec2::Constant(kHair)});
     const auto [i0, j0] = cellOf(a.x(), a.y());
     const auto [i1, j1] = cellOf(b.x(), b.y());
     for (int i = i0; i <= i1; ++i)
@@ -97,7 +100,10 @@ void Buildings::eachWithin(const Vec2& p, double radius, F visit) const {
   const auto [i1, j1] = cellOf(p.x() + radius, p.y() + radius);
   for (int i = std::max(i0, 0); i <= std::min(i1, rows_ - 1); ++i)
     for (int j = std::max(j0, 0); j <= std::min(j1, cols_ - 1); ++j)
-      for (const int k : *at(i, j)) visit(list_[static_cast<std::size_t>(k)]);
+      for (const int k : *at(i, j)) {
+        const Box& box = boxes_[static_cast<std::size_t>(k)];
+        if ((box.low - p).cwiseMax(p - box.high).cwiseMax(0.0).squaredNorm() <= radius * radius) visit(list_[static_cast<std::size_t>(k)]);
+      }
 }
 
 double Buildings::roof(double north, double east) const {
@@ -145,10 +151,26 @@ double Buildings::raycast(const Vec3& origin, const Vec3& dir, double max_range)
   };
   double ti = edge(o.x(), low_.x(), i, si, d.x()), tj = edge(o.y(), low_.y(), j, sj, d.y());
   const double di = d.x() == 0.0 ? kInf : kCell / std::abs(d.x()), dj = d.y() == 0.0 ? kInf : kCell / std::abs(d.y());
+  // Whether the ray passes over a building's box before `end`: where it is between the box's two sides, each way.
+  const auto passes = [&](const Box& box, double end) {
+    double from = -kHair, to = end + kHair;
+    for (int axis = 0; axis < 2; ++axis) {
+      if (d[axis] == 0.0) {
+        if (o[axis] < box.low[axis] || o[axis] > box.high[axis]) return false;
+        continue;
+      }
+      const double s0 = (box.low[axis] - o[axis]) / d[axis], s1 = (box.high[axis] - o[axis]) / d[axis];
+      from = std::max(from, std::min(s0, s1));
+      to = std::min(to, std::max(s0, s1));
+    }
+    return from <= to;
+  };
   double entered = 0.0;
   for (int left = std::abs(ei - i) + std::abs(ej - j) + 1; left > 0 && entered <= std::min(best, max_range); --left) {
     if (const auto* near = at(i, j))
-      for (const int k : *near) best = std::min(best, enter(list_[static_cast<std::size_t>(k)], origin, dir, max_range));
+      for (const int k : *near) {
+        if (passes(boxes_[static_cast<std::size_t>(k)], std::min(best, max_range))) best = std::min(best, enter(list_[static_cast<std::size_t>(k)], origin, dir, max_range));
+      }
     if (ti < tj) {
       entered = ti;
       ti += di;

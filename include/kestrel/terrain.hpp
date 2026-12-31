@@ -44,6 +44,8 @@ class Terrain {
   void setBuildings(std::shared_ptr<const Buildings> buildings) { buildings_ = std::move(buildings); }
   const Buildings* buildings() const { return buildings_.get(); }
   bool flat() const { return amplitude_ == 0.0 && grid_.empty(); }
+  // Whether a point this high (m up) is over all of the ground, wherever it is: height() need not be asked.
+  bool under(double up) const { return up > highest_; }
   // Central differences over +-half_width: the slope seen across that area, not just at the point.
   TerrainPlane planeAt(double north, double east, double half_width) const;
 
@@ -64,6 +66,7 @@ class Terrain {
   std::array<Wave, 8> waves_{};
   double amplitude_ = 0.0;
   double offset_ = 0.0;
+  double highest_ = 1e-6;  // m, no ground is higher; with a little to spare for rounding
   std::vector<double> grid_;  // side_ x side_ round the origin
   std::size_t side_ = 0;
   double step_ = 0.0;

@@ -5,6 +5,7 @@
 
 #include "kestrel/buildings.hpp"
 #include "kestrel/link_budget.hpp"
+#include "kestrel/rng.hpp"
 #include "kestrel/sensor_models.hpp"
 #include "kestrel/simulation.hpp"
 #include "kestrel/terrain.hpp"
@@ -59,6 +60,35 @@ TEST(Buildings, RaysStopAtTheFirstWallOrRoof) {
     const double hit = b.raycast(from, dir, 400);
     ASSERT_EQ(std::isnan(hit), std::isnan(marched)) << k;
     if (!std::isnan(hit)) EXPECT_NEAR(hit, marched, 0.03) << k;
+  }
+  // A town at once says what its buildings say one by one, so what it passes over unasked was never in reach.
+  Rng rng(3);
+  const auto any = [&](double low, double high) { return low + (high - low) * rng.uniform(); };
+  std::vector<Building> town;
+  std::vector<Buildings> alone;
+  for (int k = 0; k < 40; ++k) {
+    Building one = ell(any(5, 40));
+    const double turn = any(0, 6.0), n0 = any(-200, 200), e0 = any(-200, 200);
+    for (Vec2& c : one.ring) c = Vec2(n0 + std::cos(turn) * c.x() - std::sin(turn) * c.y(), e0 + std::sin(turn) * c.x() + std::cos(turn) * c.y());
+    town.push_back(one);
+    alone.emplace_back(std::vector<Building>{one});
+  }
+  const Buildings all(town);
+  constexpr double kFar = 1e9;
+  for (int k = 0; k < 2000; ++k) {
+    const Vec3 from(any(-250, 250), any(-250, 250), -any(0, 45));
+    // Along the axes too, where a slab of a box is parallel to the ray.
+    const Vec3 dir = k % 4 == 0 ? Vec3(Vec3::Unit(k / 4 % 3)) : Vec3(any(-1, 1), any(-1, 1), any(-0.5, 0.5)).normalized();
+    double hit = kFar, roof = -kFar, near = kFar;
+    for (const Buildings& b : alone) {
+      if (const double s = b.raycast(from, dir, 300); !std::isnan(s)) hit = std::min(hit, s);
+      roof = std::max(roof, b.roofWithin(from.head<2>(), 15));
+      near = std::min(near, b.clearance(from, 15));
+    }
+    const double s = all.raycast(from, dir, 300);
+    ASSERT_EQ(std::isnan(s) ? kFar : s, hit) << k;
+    ASSERT_EQ(std::max(all.roofWithin(from.head<2>(), 15), -kFar), roof) << k;
+    ASSERT_EQ(std::min(all.clearance(from, 15), kFar), near) << k;
   }
 }
 

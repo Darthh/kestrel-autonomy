@@ -124,7 +124,7 @@ class World {
       if (s.rotor_wakes) {
         auto others = before;
         others.erase(others.begin() + static_cast<std::ptrdiff_t>(i));
-        bodies[i]->vehicle.setWakes(std::move(others));
+        bodies[i]->vehicle.setWakes(others);
       }
       bodies[i]->advance(s, commands[i], motors, hz, ticks);
     }

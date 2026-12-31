@@ -178,7 +178,7 @@ class Vehicle {
   // Extra rotor thrust near the ground (Cheeseman and Bennett).
   void setGroundEffect(bool on) { ground_effect_ = on; }
   // Positions of other rotorcraft this step; their wakes push down on this one below them.
-  void setWakes(std::vector<Vec3> others) { wakes_ = std::move(others); }
+  void setWakes(const std::vector<Vec3>& others) { wakes_ = others; }
   // Wing flight with lift, drag, stall and thrust from coefficients (aero.hpp) instead of
   // bank and speed-change limits alone; below the lift the wing can give, the rotors make up
   // the difference at hover power.

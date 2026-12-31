@@ -45,7 +45,12 @@ class Buildings {
   template <class F>
   void eachWithin(const Vec2& p, double radius, F visit) const;  // may visit one twice
 
+  struct Box {
+    Vec2 low, high;  // round a footprint, a hair wider
+  };
+
   std::vector<Building> list_;
+  std::vector<Box> boxes_;  // of each, side by side: most queries need no more to pass a building over
   std::vector<std::vector<int>> cells_;
   Vec2 low_ = Vec2::Zero();
   int rows_ = 0, cols_ = 0;

@@ -12,6 +12,7 @@ Terrain::Terrain(double amplitude, std::uint64_t seed, const std::vector<double>
   if (!grid_.empty()) {
     side_ = static_cast<std::size_t>(std::lround(std::sqrt(static_cast<double>(grid_.size()))));
     if (grid_.size() != side_ * side_ || side_ % 2 == 0 || side_ < 3 || !(step_ > 0.0)) throw std::invalid_argument("invalid terrain grid");
+    highest_ += *std::max_element(grid_.begin(), grid_.end());
     return;
   }
   Rng rng(seed);
@@ -28,6 +29,8 @@ Terrain::Terrain(double amplitude, std::uint64_t seed, const std::vector<double>
   for (auto& w : waves_) w.amp *= gain;
   offset_ = 0.0;
   offset_ = height(0.0, 0.0);
+  highest_ -= offset_;
+  for (const auto& w : waves_) highest_ += w.amp;
 }
 
 double Terrain::surface(double north, double east) const {
@@ -39,6 +42,7 @@ Terrain Terrain::mapped(const SensorSpec& made, const SensorSpec& stated, const 
   Terrain map;
   map.ground_ = std::make_shared<const Terrain>(*this);
   map.buildings_ = buildings_;
+  map.highest_ = std::numeric_limits<double>::infinity();
   Rng rng(seed);
   map.off_ = made.terrain_map_shift * Vec2(rng.normal(), rng.normal());
   map.cell_ = made.terrain_map_cell;
@@ -90,6 +94,7 @@ double Terrain::height(double north, double east) const {
     const double u = x - static_cast<double>(i), v = y - static_cast<double>(j);
     return (1 - v) * ((1 - u) * grid_[k] + u * grid_[k + 1]) + v * ((1 - u) * grid_[k + side_] + u * grid_[k + side_ + 1]);
   }
+  if (amplitude_ == 0.0) return 0.0;
   double h = -offset_;
   for (const auto& w : waves_) h += w.amp * std::sin(w.kn * north + w.ke * east + w.phase);
   return h;
@@ -125,7 +130,7 @@ bool gnssLineOfSight(const Terrain& terrain, const Vec3& receiver, const Vec3& l
     for (int k = 1; k <= steps; ++k) {
       const double d = 10.0 * k;
       const Vec3 q = receiver + d * los;
-      if (-q.z() < terrain.height(q.x(), q.y())) {
+      if (!terrain.under(-q.z()) && -q.z() < terrain.height(q.x(), q.y())) {
         best = std::min(best, d);
         break;
       }
