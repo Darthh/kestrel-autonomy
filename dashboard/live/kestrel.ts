@@ -120,7 +120,7 @@ export function kestrel<N extends SimName>(page: Sim<N>) {
     input = $<HTMLInputElement>("input"),
     history: Message[] = [];
   /** What "that one", "the second" and "back there" mean: the chat keeps only words. */
-  const recent: { last_found?: object[]; last_destination?: object } = {};
+  const recent: { last_found?: object[]; last_destination?: object; newest?: "last_found" | "last_destination" } = {};
   let asking = false,
     quiet = 0;
 
@@ -201,8 +201,8 @@ export function kestrel<N extends SimName>(page: Sim<N>) {
         const act = (page.tools as Record<string, (input: Record<string, unknown>) => unknown>)[name];
         if (!act) throw new Error("This simulator cannot do that.");
         const out = (await act(given)) as { found?: Record<string, unknown>[] } | undefined;
-        if (out?.found?.length) recent.last_found = out.found.map(({ name, floors, where, lat, lon }) => ({ what: name ?? `${floors}-floor building, ${where}`, lat, lon }));
-        if (name === "fly_to") recent.last_destination = { name: given.name, lat: given.lat, lon: given.lon };
+        if (out?.found?.length) Object.assign(recent, { last_found: out.found.map(({ name, floors, where, lat, lon }) => ({ what: name ?? `${floors}-floor building, ${where}`, lat, lon })), newest: "last_found" });
+        if (name === "fly_to") Object.assign(recent, { last_destination: { name: given.name, lat: given.lat, lon: given.lon }, newest: "last_destination" });
         return out;
       }, { busy: (text) => (wait.textContent = text), counted: count });
       wait.remove();

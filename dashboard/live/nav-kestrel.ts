@@ -80,7 +80,12 @@ export function assist(page: Page) {
         return { under_way: true, ...trip, then: "holds there. resume_route sends it back to its route" };
       },
       resume_route() {
-        if (!page.now()?.steered) throw new Error("It is on its route already.");
+        const now = page.now();
+        if (!now || now.over) {
+          page.begin();
+          return { launched: true, note: "It flies its route by itself." };
+        }
+        if (!now.steered) return { already: "It is flying its route by itself." };
         page.resume();
       },
       navigation_aid({ aid, on }) {

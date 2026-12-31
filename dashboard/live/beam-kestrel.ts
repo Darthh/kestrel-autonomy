@@ -121,15 +121,24 @@ export function assist(scene: BeamScene, world: World, cockpit: Cockpit, looking
     const near = from(input),
       [x, y] = area.place(...near),
       { beaches } = await known(),
-      { min_floors: least = 1, max_floors: most = 999, largest_m2: largest = Infinity, beach_within_m: within } = input;
+      { min_floors: least = 1, max_floors: most = 999, largest_m2: largest = Infinity, beach_within_m: within, water_within_m: wet } = input;
     if (!area.has(x, y)) throw new Error("That place lies outside this map.");
     if (!scene.skyline.length) throw new Error("The city is still loading. Try again in a moment.");
     const shore = (b: { x: number; y: number }) => beaches.reduce((far, [u, v]) => Math.min(far, Math.hypot(u - b.x, v - b.y)), Infinity),
       fits = (b: Building) => b.floors >= least && b.floors <= most && b.area <= largest && (within === undefined || shore(b) <= within);
+    // Rings of points round it, 25 m apart, are close enough to meet any water that one would call so.
+    const bank = (b: Building) => {
+      if (wet === undefined) return true;
+      for (let r = 25; r <= Math.min(1000, wet); r += 25) for (let k = 0; k < 16; k++) if (world.water?.(b.x + r * Math.sin((k * Math.PI) / 8), b.y + r * Math.cos((k * Math.PI) / 8))) return true;
+      return false;
+    };
     tall ??= scene.skyline.flatMap(({ solid, x, y }) => shifted(buildings(solid.city, solid), x, y));
     const far = (b: { x: number; y: number }) => Math.hypot(b.x - x, b.y - y);
     let found: Building[] = [];
-    for (const b of tall.filter(fits).sort((a, b) => far(a) - far(b)).slice(0, 40)) if (found.length < FEW && !(await tower(b))) found.push(b);
+    for (const b of tall.filter(fits).sort((a, b) => far(a) - far(b)).slice(0, 1500)) {
+      if (found.length === FEW) break;
+      if (bank(b) && !(await tower(b))) found.push(b);
+    }
     // Over 14 m all are in the list above. The low ones come tile by tile, until no nearer one can follow.
     if (least < 5) {
       const tiles = Array.from({ length: area.cols * area.rows }, (_, tile) => tile).filter((tile) => area.built(tile)).map((tile) => ({ tile, middle: area.middle(tile) })).map(({ tile, middle: [u, v] }) => ({ tile, u, v, away: Math.hypot(u - x, v - y) }))
@@ -137,7 +146,7 @@ export function assist(scene: BeamScene, world: World, cockpit: Cockpit, looking
       for (let i = 0; i < tiles.length; i += 6) {
         if (found.length === FEW && far(found[FEW - 1]) < tiles[i].away - 0.71 * TILE) break;
         const lots = await Promise.all(tiles.slice(i, i + 6).map(({ tile }) => cottages(tile)));
-        found = [...found, ...lots.flatMap(({ list }) => list).filter(fits)].sort((a, b) => far(a) - far(b)).slice(0, FEW);
+        found = [...found, ...lots.flatMap(({ list }) => list).filter((b) => fits(b) && bank(b))].sort((a, b) => far(a) - far(b)).slice(0, FEW);
       }
     }
     return {

@@ -35,6 +35,7 @@ export const TOOLS = {
       min_floors: number("Fewest floors"), max_floors: number("Most floors"),
       largest_m2: number("Largest footprint in square metres, to leave out blocks and halls"),
       beach_within_m: number("Only buildings within this many metres of a mapped beach. 300 suits 'near a beach'"),
+      water_within_m: number("Only buildings within this many metres of any water: the sea, a bay, a harbor or a lake. 200 suits 'by the water' or 'on the bay'"),
       near_lat: number("Search near here instead of near the aircraft"), near_lon: number("Search near here instead of near the aircraft"),
     },
   ),
