@@ -147,7 +147,8 @@ async function register(env: Env, request: Request, body: Record<string, unknown
     wrong = passwordError(body.password);
   if (wrong) throw new Refusal(wrong);
   if (!env.RESEND_API_KEY) {
-    await limit(env.DB, now, `new:${visitor(request)}`, 10, DAY, "Too many accounts were made from here today. Try again tomorrow.");
+    // Refused tries count too, and a school or an office may share one address.
+    await limit(env.DB, now, `new:${visitor(request)}`, 50, DAY, "Too many accounts were made from here today. Try again tomorrow.");
     return openUnverified(env, email, await freeName(env.DB, body.username), body.password as string, now);
   }
   const daily = "Too many codes were requested today. Try again tomorrow.";

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { Area, TILE } from "../../dashboard/live/beam-area.ts";
 import { readBorders, whose } from "../../dashboard/live/beam-borders.ts";
+import { CELL, lots } from "../../dashboard/live/beam-detail.ts";
 import { LANDMARKS } from "../../dashboard/live/beam-labels.ts";
 import { tours } from "../../dashboard/live/beam-tours.ts";
 import { readLandmarks } from "../../dashboard/live/landmarks.ts";
@@ -39,6 +40,18 @@ test("every file that the page may ask for is there, and no others", () => {
   // Cloudflare takes 20,000 files for the whole site, and none over 25 MiB.
   assert.ok(wanted.size < 5500, `${wanted.size}`);
   for (const file of wanted) assert.ok(readFileSync(new URL(file, live)).length < 25 * 2 ** 20, file);
+});
+
+test("parked cars belong to the square they stand in, also at the far ends of the map", async () => {
+  const ends = [0, 0];
+  for (let tile = 0; tile < area.cols * area.rows; tile++) {
+    const [x, y] = area.middle(tile);
+    if (Math.abs(y) < 125_000 || !area.built(tile)) continue;
+    const { places, stands } = lots(await area.detail(tile), x, y, () => 0);
+    for (const stand of stands) for (const [axis, middle] of [stand.x, stand.y].entries()) assert.ok(Math.abs(places[5 * stand.first + axis] - middle) <= CELL / 2 + 0.1, `${x} ${y}`);
+    ends[Number(y > 0)] += stands.length;
+  }
+  assert.ok(ends[0] > 100 && ends[1] > 100, `${ends}`);
 });
 
 test("runways lie on level, dry ground, and the strait is water", async () => {

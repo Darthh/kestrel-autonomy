@@ -42,8 +42,8 @@ export class Track {
     if (k < 0) k = reports.length - 1; // the next report is late: fly on for a moment
     const [a, b] = [reports[Math.max(0, k - 1)], reports[k]],
       share = a === b ? 1 : Math.min((t - a.t) / (b.t - a.t), 1 + 300 / (b.t - a.t));
-    // Someone who began again elsewhere does not fly there.
-    if (Math.hypot(...[0, 1, 2].map((i) => b.place[i] - a.place[i])) > 60 + 0.5 * (b.t - a.t)) return share < 1 ? a.place : b.place;
+    // Someone who began again elsewhere does not fly there. The fastest jet makes 42 m a ms at 50 times its speed.
+    if (Math.hypot(...[0, 1, 2].map((i) => b.place[i] - a.place[i])) > 60 + 45 * (b.t - a.t)) return share < 1 ? a.place : b.place;
     return a.place.map((v, i) => v + (b.place[i] - v) * share);
   }
 }
