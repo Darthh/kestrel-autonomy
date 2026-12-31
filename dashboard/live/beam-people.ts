@@ -69,6 +69,9 @@ interface News {
   people?: { id: number; name: string }[];
   join?: number;
   leave?: number;
+  /** Where a bomb has gone off, and on joining all of the last minutes, each with how many ms ago. */
+  hit?: Flight["p"];
+  hits?: [...Flight["p"], number][];
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -92,6 +95,8 @@ export class People {
   told = "";
   sent = 0;
   listed = "";
+  /** Somebody's bomb has gone off, so many ms ago. */
+  struck: (at: Flight["p"], ago: number) => void = () => {};
 
   /** `spot` places a landmark on the map, and `go` moves the map's camera to someone. */
   constructor(scene: BeamScene, world: World, area: string, spot: (landmark: string) => [number, number] | null, go: People["go"]) {
@@ -169,7 +174,9 @@ export class People {
       this.told = "";
       this.me = { name: news.name!, server: news.server!, places: news.places! };
       for (const { id, name } of news.people!) this.add(id, name);
-    } else if (news.join) {
+      for (const [x, y, z, ago] of news.hits ?? []) this.struck([x, y, z], ago);
+    } else if (news.hit) this.struck(news.hit, 0);
+    else if (news.join) {
       this.add(news.join, news.name!);
       this.sent = -Infinity; // they have not heard where one is
     } else if (news.leave && this.pilots.has(news.leave)) this.remove(this.pilots.get(news.leave)!);
@@ -189,6 +196,11 @@ export class People {
     this.told = here;
     this.sent = now;
     this.socket.send(JSON.stringify([flight.id, Math.round(now), ...place]));
+  }
+
+  /** Tell the others where one's bomb has gone off. The server remembers it for who comes later. */
+  strike(at: Flight["p"]) {
+    if (this.socket?.readyState === 1) this.socket.send(JSON.stringify({ hit: at.map((v) => Number(v.toFixed(2))) }));
   }
 
   add(id: number, name: string) {

@@ -1,4 +1,7 @@
 // The KestrelBeam page: camera, views, time of day and mesh toggle around the city renderer.
+import { Bombs } from "./beam-bombs.ts";
+import { readBorders, whose } from "./beam-borders.ts";
+import type { Borders } from "./beam-borders.ts";
 import { Cockpit } from "./beam-cockpit.ts";
 import { BeamCamera } from "./beam-effects.ts";
 import { CITIES, LANDMARKS, Labels, TOWNS } from "./beam-labels.ts";
@@ -70,6 +73,8 @@ let scene: BeamScene,
   labels: Labels,
   cockpit: Cockpit,
   people: People,
+  /** Over Florida Sim some jets carry them. */
+  bombs: Bombs | undefined,
   /** The map in the corner, and the large one. */
   mini: Chart,
   chart: Chart,
@@ -135,6 +140,10 @@ function tick(now: number) {
   if (traffic && last) scene.clock! += dt;
   if (!still.matches && (traffic || flying)) scene.waveTime += dt;
   shown = shot;
+  if (bombs) {
+    if (bombs.step(dt * (flying ? cockpit.haste : 1), now, cockpit.flight)) cockpit.say("New bombs on the racks", 4);
+    bombs.prepare(shot);
+  }
   const near = people.show(shot, canvas.clientWidth, canvas.clientHeight);
   if (camera) {
     try {
@@ -150,7 +159,7 @@ function tick(now: number) {
   if (known !== (known = scene.shares.length)) labels.measure();
   labels.show(shot, canvas.clientWidth, canvas.clientHeight, over.map((e) => [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]));
   people.report(cockpit.flight?.crashed ? null : cockpit.flight, now);
-  last = moving || traffic || flying || near || led ? now : 0;
+  last = moving || traffic || flying || near || led || bombs?.busy ? now : 0;
   // Ten times a second is enough for the maps, and the last picture always counts.
   if (!last || now - mapped > 90) here(shot, now);
   bearings(shot);
@@ -160,7 +169,8 @@ function tick(now: number) {
 function idle() {
   if (frame || !shown || document.hidden) return;
   people.move(performance.now(), 0.1, $("traffic").getAttribute("aria-pressed") === "true");
-  if (people.show(shown, canvas.clientWidth, canvas.clientHeight)) redraw();
+  bombs?.step(0, performance.now(), null);
+  if (people.show(shown, canvas.clientWidth, canvas.clientHeight) || bombs?.busy) redraw();
 }
 
 function resize() {
@@ -226,6 +236,18 @@ function names() {
   $("company").hidden = !labels.marks.some(({ kind }) => kind === "company");
 }
 
+let borders: Promise<Borders | null> | undefined;
+/** Put the borders on the large map, or take them away. They come with the map's first use. */
+async function claim(on = $("borders").getAttribute("aria-pressed") === "true") {
+  $("borders").setAttribute("aria-pressed", String(on));
+  borders ??= readBorders(scene.area.path).catch((error) => (console.warn(error), (borders = undefined), null));
+  const known = await borders;
+  chart.borders = $("borders").getAttribute("aria-pressed") === "true" ? known : null;
+  $("waters").hidden = !known;
+  mapped = 0;
+  redraw();
+}
+
 /** When the maps were last drawn. */
 let mapped = 0;
 /** One's own place on the maps: the aircraft, or else what the camera looks at. */
@@ -240,6 +262,10 @@ function here({ forward, lens }: Shot, now: number) {
   mini.centre(me.x, me.y);
   mini.draw(me);
   chart.draw(me);
+  if (chart.borders && !$("map").hidden) {
+    const at = whose(chart.borders, me.x, me.y, scene.wet(me.x, me.y))?.text ?? "";
+    if ($("whose").textContent !== at) $("whose").textContent = at;
+  } else $("whose").textContent = "";
 }
 /** The compass, for where the picture looks. */
 function bearings({ forward }: Shot) {
@@ -254,7 +280,10 @@ function bearings({ forward }: Shot) {
 /** Open or close the large map, on M. A flight goes on below it. */
 function unfold(open = $("map").hidden) {
   $("map").hidden = !open;
-  if (open && FLORIDA) chart.centre(self().x, self().y); // it is higher than the map can show at once
+  if (open && FLORIDA) {
+    chart.centre(self().x, self().y); // it is higher than the map can show at once
+    void claim();
+  }
   $("mini").hidden = open;
   for (const button of document.querySelectorAll("[data-map][aria-pressed]")) button.setAttribute("aria-pressed", String(open));
   mapped = 0;
@@ -294,6 +323,7 @@ function charted() {
     redraw();
   };
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-map]")) button.onclick = () => unfold();
+  $("borders").onclick = () => void claim($("borders").getAttribute("aria-pressed") !== "true");
   // Before the cockpit hears it, where Escape leaves the flight.
   addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase(),
@@ -331,6 +361,13 @@ function fleet() {
   $("compete").onclick = () => cockpit.choose(true);
   const landmark = (name: string) => spot(...LANDMARKS.find((l) => l.name === name)!.at);
   people = new People(scene, world, AREA, landmark, (p, distance) => visit({ target: p, yaw: goal.yaw, pitch: 0.3, distance }));
+  if (FLORIDA) {
+    const falls = (bombs = cockpit.bombs = new Bombs(scene, world, (at) => people.strike(at), (metres) => cockpit.sound.boom(metres)));
+    people.struck = (at, ago) => {
+      falls.hit(at, performance.now() - ago);
+      redraw();
+    };
+  }
   const inside = window !== top;
   for (const signIn of [$<HTMLAnchorElement>("sign-in"), $<HTMLAnchorElement>("enlist-link")]) {
     signIn.href = "../sign-in.html?next=" + encodeURIComponent(inside ? (FLORIDA ? "live/#florida-sim" : "live/#kestrelbeam") : "live/beam.html" + location.search);
@@ -341,7 +378,15 @@ function fleet() {
 
 function listen() {
   const held = new Map<number, [number, number]>();
+  /** Where and when the last press began: one that goes nowhere is a click. */
+  let press = [0, 0, 0];
+  canvas.addEventListener("pointerup", (e) => {
+    if (e.button || held.size > 1 || e.timeStamp - press[2] > 400 || Math.hypot(e.clientX - press[0], e.clientY - press[1]) > 7) return;
+    const box = canvas.getBoundingClientRect();
+    cockpit.point((e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height);
+  });
   canvas.addEventListener("pointerdown", (e) => {
+    press = [e.clientX, e.clientY, e.timeStamp];
     canvas.setPointerCapture(e.pointerId);
     held.set(e.pointerId, [e.clientX, e.clientY]);
   });
@@ -454,7 +499,10 @@ try {
   // The city still works without them: what is coarser fills in.
   scene
     .fill(redraw)
-    .then(() => (status.hidden = true))
+    .then(() => {
+      status.hidden = true;
+      bombs?.load().catch((error) => console.warn("Flying without bombs", error));
+    })
     .catch(() => (status.textContent = "Some of the city did not load. Reload the page to try again."));
 } catch (error) {
   fail(error);

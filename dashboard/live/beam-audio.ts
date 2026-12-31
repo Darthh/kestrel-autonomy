@@ -113,6 +113,28 @@ export class FlightSound {
     loop.pan.pan.setTargetAtTime(pan, ctx.currentTime, 0.08);
   }
 
+  /** An explosion so many metres away, when its sound gets here. */
+  boom(metres: number) {
+    const ctx = this.context;
+    if (!ctx || ctx.state !== "running" || metres > 9000) return;
+    const long = 3.2,
+      noise = ctx.createBuffer(1, long * ctx.sampleRate, ctx.sampleRate),
+      wave = noise.getChannelData(0);
+    for (let i = 0; i < wave.length; i++) {
+      const t = i / ctx.sampleRate;
+      wave[i] = (2 * Math.random() - 1) * (Math.exp(-7 * t) + 0.35 * Math.exp(-1.3 * t)) * Math.min(1, t * 400);
+    }
+    const source = ctx.createBufferSource(),
+      dull = ctx.createBiquadFilter(),
+      level = ctx.createGain();
+    source.buffer = noise;
+    dull.type = "lowpass"; // air takes the high notes first
+    dull.frequency.value = Math.max(90, 1600 * Math.exp(-metres / 900));
+    level.gain.value = Math.min(1.1, 260 / (metres + 160));
+    source.connect(dull).connect(level).connect(ctx.destination);
+    source.start(ctx.currentTime + metres / 343);
+  }
+
   update(f: Flight, scene: BeamScene, right: Vec3, traffic: boolean) {
     const ctx = this.context;
     if (!ctx || ctx.state !== "running" || ctx.currentTime - this.last < 0.04) return;

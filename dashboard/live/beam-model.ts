@@ -186,6 +186,12 @@ export function plots(city: City, size: number, cell: number): Plot[] {
   return [...found.values()];
 }
 
+/** The outside of a building part: its outline in metres of the area, its foot and its top. */
+export interface Shell {
+  ring: number[][];
+  base: number;
+  top: number;
+}
 /** What stands over any point of the city, landmarks included, found through cells of 50 m. */
 export class Blocks {
   cells = new Map<number, number[]>();
@@ -226,6 +232,22 @@ export class Blocks {
       }
       return inside ? [[signed(city.prisms[4 * k + 2]) / 10, (signed(city.prisms[4 * k + 3]) + ((city.prisms[4 * k] >> 8) & 0x7f)) / 10]] : [];
     });
+  }
+  /** The parts whose cells lie within `r` metres of a point, in metres from the middle of this part of the map. */
+  round(x: number, y: number, r: number): Shell[] {
+    const { city, size, from } = this,
+      found = new Set<number>(),
+      cell = (v: number) => Math.floor(v / 50);
+    for (let row = cell(size / 2 - y - r); row <= cell(size / 2 - y + r); row++)
+      for (let col = cell(size / 2 + x - r); col <= cell(size / 2 + x + r); col++) for (const k of this.cells.get(row * 4096 + col) ?? []) found.add(k);
+    return [...found].map((k) => ({
+      ring: Array.from({ length: city.rings[from[3 * k]] }, (_, i) => {
+        const at = 2 * (from[3 * k + 1] + i);
+        return [(city.points[at] / 65535 - 0.5) * size, (0.5 - city.points[at + 1] / 65535) * size];
+      }),
+      base: signed(city.prisms[4 * k + 2]) / 10,
+      top: signed(city.prisms[4 * k + 3]) / 10,
+    }));
   }
 }
 

@@ -25,6 +25,7 @@ in vec3 world;
 flat in vec3 low, high;
 uniform vec3 place;
 uniform float since, size, power;
+uniform float life; // seconds after which it has burnt out, or 0 for never
 uniform vec2 drift;
 uniform sampler2D puffs;
 out vec4 color;
@@ -67,6 +68,7 @@ vec3 cloud(vec3 p) {
     sum.x += d*mix(1.25,.16,sqrt(thin))*(1.-smoothstep(.72,1.,thin));
     sum.z = max(sum.z,smoothstep(.25,.95,body)*(1.-smoothstep(1.,6.5,p.z+3.*lump(vec3(p.xy*.6,p.z*.4-since*3.))))*1.15);
   }
+  if (life>0.) sum *= 1.-smoothstep(.55*life,life,since+.004*life*p.z*(1.-since/life));
   return sum;
 }
 vec3 fire(float t) { return vec3(1.9,.56,.09)*t+vec3(1.3,1.25,.75)*t*t*t; }

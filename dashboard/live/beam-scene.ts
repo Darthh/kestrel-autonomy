@@ -3,7 +3,7 @@
 import { Area, TILE } from "./beam-area.ts";
 import type { Part } from "./beam-area.ts";
 import { Blocks, SIZE, STRIDE, apart, bridges, cityMesh, cross, plots, starts, sunAt, sunMatrix } from "./beam-model.ts";
-import type { Ball, City, Vec3 } from "./beam-model.ts";
+import type { Ball, City, Shell, Vec3 } from "./beam-model.ts";
 import { Near } from "./beam-near.ts";
 import * as shader from "./beam-shaders.ts";
 import { shadowMap, skyFragment, skyVertex, surfaces } from "./lighting.ts";
@@ -328,6 +328,11 @@ export class BeamScene {
   lens = new Float32Array(4);
   hdr = false;
   detail = false;
+  /** Holes that bombs have torn, four numbers each as the shaders take them, and whether what stood over a point is gone. */
+  harm = new Float32Array(0);
+  gone: (x: number, y: number) => boolean = () => false;
+  /** Draws what hangs below an aircraft. */
+  stores?: { hang(craft: Actor, paint: Program): void };
   /** Seconds, which alone set where the traffic and the people are; null keeps the streets empty. */
   clock: number | null = 0;
   waveTime = 0;
@@ -684,8 +689,16 @@ export class BeamScene {
   /** Base and top of what stands over a point, in metres, where the city is loaded. */
   over(x: number, y: number) {
     const found: ReturnType<Blocks["parts"]> = [];
+    if (this.gone(x, y)) return found;
     for (const { x: east, y: north, reach, solid } of this.shares) if (Math.max(Math.abs(x - east), Math.abs(y - north)) < reach + 200) found.push(...solid.parts(x - east, y - north));
     return found;
+  }
+
+  /** The parts of buildings within `r` metres of a point, or a little further. */
+  round(x: number, y: number, r: number): Shell[] {
+    return this.shares
+      .filter((share) => Math.max(Math.abs(x - share.x), Math.abs(y - share.y)) < share.reach + 200)
+      .flatMap((share) => share.solid.round(x - share.x, y - share.y, r).map((shell) => ({ ...shell, ring: shell.ring.map(([u, v]) => [u + share.x, v + share.y]) })));
   }
 
   /** Whether there is water at a point: to 2.5 m on a tile that is loaded, or else by the mask of the whole area. */
@@ -1219,6 +1232,8 @@ export class BeamScene {
       gl.uniform4f(p.at("mesh"), wire, focus[0], focus[1], Math.min(2600, 250 + distance * 0.9));
       gl.uniform4fv(p.at("around"), this.around);
       gl.uniform3f(p.at("pool"), this.lit.x, this.lit.y, this.lit.half);
+      gl.uniform1i(p.at("harms"), this.harm.length / 4);
+      if (this.harm.length) gl.uniform4fv(p.at("harm"), this.harm);
     };
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);

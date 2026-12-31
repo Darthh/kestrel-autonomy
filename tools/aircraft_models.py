@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import fine_allied
 import fine_asia
+import fine_bombs
 import fine_cameras
 import fine_deltas
 import fine_f15
@@ -59,7 +60,7 @@ palette = {
     **fine_loiter.PALETTE,
     **fine_reaper.PALETTE,
 }
-FIGHTERS = (fine_f16, fine_f35, fine_f15, fine_hornets)
+FIGHTERS = (fine_f16, fine_f35, fine_f15, fine_hornets, fine_bombs)  # and what they drop over Florida Sim
 FINISH = {**fine_reaper.FINISH, **fine_models.FINISH}
 CLEAR = {}
 for _m in FIGHTERS:
@@ -280,7 +281,7 @@ def build(name):
     collection.objects.link(root)
     for obj in parts:
         obj.parent = root
-    scene["About"] = f"Kestrel {label}. Illustrative, unarmed exterior. +X forward, +Z up."
+    scene["About"] = f"Kestrel {label}. Illustrative exterior. +X forward, +Z up."
     viewport((0, 0, 0), 3.7)
     save_studio(scene, SOURCE / (label + ".blend"), label, parts)
     if name in catalogue:

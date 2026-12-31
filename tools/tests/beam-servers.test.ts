@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { STYLES } from "../../dashboard/live/beam-tours.ts";
-import { AREAS, BeamServers, enterBeam, PEOPLE, PLACES, type Env, type Socket } from "../../worker/beam.ts";
+import { AREAS, BeamServers, BOMBED, EACH, enterBeam, HOLES, MEND, PEOPLE, PLACES, type Env, type Socket } from "../../worker/beam.ts";
 
 Object.assign(globalThis, { WebSocketRequestResponsePair: class {} });
 
@@ -39,9 +39,9 @@ function area() {
     servers: new BeamServers(context),
     /** The object is dropped from memory and built again, as after a sleep. */
     sleep: () => (a.servers = new BeamServers(context)),
-    come(name = "", from = String(Math.random())) {
+    come(name = "", from = String(Math.random()), area = "florida") {
       const socket = new Fake();
-      return a.servers.join(socket, name, from, a.now) ? socket : null;
+      return a.servers.join(socket, name, from, area, a.now) ? socket : null;
     },
     crowd: (count: number) => Array.from({ length: count }, () => a.come()!),
   };
@@ -104,6 +104,44 @@ test("where one flies reaches the same server only, and what makes no sense reac
   a.servers.webSocketMessage(me, JSON.stringify(HERE), a.now + 1000);
   assert.equal(me.readyState, 3); // and a greater one ends the connection
   assert.deepEqual(friend.got.at(-1), { leave: me.got[0].you });
+});
+
+test("a bomb's hole is told to the same server, and to who comes in the next five minutes", () => {
+  const a = area(),
+    people = a.crowd(9),
+    say = (i: number, message: unknown) => a.servers.webSocketMessage(people[i], JSON.stringify(message), a.now),
+    hits = (i: number) => people[i].got.filter((m) => m.hit).map((m) => m.hit);
+  say(0, { hit: [10.5, -20, 3] });
+  assert.deepEqual([hits(0), hits(1), hits(7), hits(8)], [[], [[10.5, -20, 3]], [[10.5, -20, 3]], []]);
+  a.now += 60_000;
+  a.servers.webSocketClose(people[7]);
+  assert.deepEqual(a.come()!.got[0].hits, [[10.5, -20, 3, 60_000]]);
+  a.now += MEND;
+  for (const person of people) person.pinged = new Date(a.now);
+  a.servers.webSocketClose(people[6]);
+  assert.equal(a.come()!.got[0].hits, undefined, "it has mended");
+  const { size } = JSON.parse(readFileSync(new URL("../../dashboard/live/assets/beam/florida/site.json", import.meta.url), "utf8"));
+  assert.deepEqual(BOMBED.half, size.map((v: number) => v / 2));
+  for (const wrong of [{ hit: [1, 2] }, { hit: [1, 2, "3"] }, { hit: [1, 2, 1e9] }, { hit: [size[0], 0, 0] }, { hit: [0, -size[1], 0] }, { hit: "x" }, null, 5]) say(0, wrong);
+  assert.equal(hits(1).length, 1);
+  // One person cannot fill the server's memory, and all together only so far.
+  const bomb = (i: number) => {
+    for (let k = 0; k < 2 * EACH; k++) {
+      a.now += 50;
+      say(i, { hit: [k, i, 0] });
+    }
+  };
+  bomb(0);
+  assert.equal(hits(1).length, 1 + EACH);
+  for (const i of [2, 3, 4, 5]) bomb(i);
+  assert.equal(hits(1).length, 1 + HOLES);
+});
+
+test("where there are no bombs nobody hears of one", () => {
+  const a = area(),
+    [one, two] = [a.come("", "x", "san-diego")!, a.come("", "y", "san-diego")!];
+  a.servers.webSocketMessage(one, JSON.stringify({ hit: [1, 2, 3] }), a.now);
+  assert.equal(two.got.filter((m) => m.hit).length, 0);
 });
 
 test("nobody fills the servers alone, and whoever has gone silent loses the place", () => {

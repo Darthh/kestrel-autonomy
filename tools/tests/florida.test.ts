@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { Area, TILE } from "../../dashboard/live/beam-area.ts";
+import { readBorders, whose } from "../../dashboard/live/beam-borders.ts";
 import { LANDMARKS } from "../../dashboard/live/beam-labels.ts";
 import { tours } from "../../dashboard/live/beam-tours.ts";
 import { readLandmarks } from "../../dashboard/live/landmarks.ts";
@@ -22,7 +23,7 @@ test("the map reaches from Homestead to Havana, some 330 km", () => {
 });
 
 test("every file that the page may ask for is there, and no others", () => {
-  const wanted = new Set(["site.json", "height.i16", "water.png", "whole.webp", "whole-small.webp", "city.bin", "landmarks.bin"].map((name) => area.path + name));
+  const wanted = new Set(["site.json", "height.i16", "water.png", "whole.webp", "whole-small.webp", "city.bin", "landmarks.bin", "borders.json"].map((name) => area.path + name));
   let sea = 0;
   for (let row = 0; row < area.rows; row++)
     for (let col = 0; col < area.cols; col++) {
@@ -80,6 +81,24 @@ test("Havana's houses are as high as they were measured, not all alike", async (
     heights = new Map<number, number>();
   for (let i = 0; i < prisms.length; i += 4) heights.set(prisms[i + 3] - prisms[i + 2], (heights.get(prisms[i + 3] - prisms[i + 2]) ?? 0) + 1);
   assert.ok(Math.max(...heights.values()) < 0.1 * (prisms.length / 4), `${heights.size} heights`);
+});
+
+test("the large map knows whose waters lie where", async () => {
+  const borders = await readBorders(area.path),
+    at = (lat: number, lon: number, wet = true) => whose(borders, ...area.place(lat, lon), wet);
+  assert.equal(at(24.45, -81.8)?.text, "US territorial waters");
+  assert.equal(at(23.25, -82.3)?.text, "Cuban territorial waters");
+  assert.equal(at(23.95, -80.4)?.text, "Bahamian territorial waters");
+  assert.deepEqual(at(24.0, -81.9), { international: true, text: "International waters (US economic zone)" });
+  assert.deepEqual(at(23.6, -82.0), { international: true, text: "International waters (Cuban economic zone)" });
+  assert.equal(at(23.135, -82.36, false), null, "Havana is land");
+  assert.equal(at(23.133, -82.335)?.international ?? false, false, "its harbour is not international");
+  // 12 nautical miles are 22.2 km, measured here from Key West's south shore and Havana's Malecon.
+  for (const [lat, lon, way] of [[24.546, -81.8, -1], [23.147, -82.37, 1]] as const) {
+    const far = (km: number) => at(lat + (way * km) / 110.8, lon)?.international;
+    assert.ok(!far(18) && far(26), `${lat}`);
+  }
+  assert.ok(borders.lines.some(({ between }) => between.join() === "Cuba,United States"));
 });
 
 test("one AI pilot flies round Key West and the other round Havana", () => {

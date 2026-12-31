@@ -249,6 +249,12 @@ Fly low to see the detail. Within about 500 m the houses get balconies, porches,
 
 The Casablanca shipyard is the one that the United States struck on December 28, 2026. The map shows it as it was before.
 
+**Borders.** The large map (**M**) shows the agreed sea borders between the United States, Cuba and the Bahamas in yellow, and a dashed line 12 nautical miles off each coast. Inside it lie a country's own waters, tinted, and beyond it international waters. The strip at the bottom says whose waters you are over, and **Borders** turns all this off. International waters here still belong to a country's economic zone, which covers fishing and drilling but not passing through or flying over.
+
+**Bombs.** The F-35A, F-15E, F-15EX and F-16C carry GBU-39 glide bombs on this map: 8, 16, 16 and 8. Click or tap a target and press **B**, the **Bomb** button or the first button of a gamepad. The orange diamond shows the target, how far it is and the seconds until the bomb hits. Without a target the bomb goes to the white ring, where it would fall by itself. Click the target again to clear it. A message says when a target is too far, too close, too low or behind you. New bombs come 20 seconds after the last one.
+
+A bomb tears a hole about 26 m wide through buildings, piers and ships, with floors, rubble and soot, and leaves a crater on open ground. You can fly through a hole. After 5 minutes everything grows back. Everyone on your server sees the same damage, and so does whoever joins within those 5 minutes. This is a game: the size of the hole, the bomb's path and the smoke are made up for it, and Kestrel's own simulator has nothing of the kind. The real F-35 carries these bombs inside, where you could not see them.
+
 Only what is near you loads: photos, houses, trees and the shore within 5 km, coarser photos of the land out to 30 km, and one picture of everything beyond. The open sea needs no files. What you leave behind is freed.
 
 **1×, 5×, 10×, 20× and 50×**, above the flight's buttons or on keys **1** to **5**, run the flight that many times faster. The aircraft flies as it would in that time, so at 50× a second on the stick is most of a minute of turning: slow down to steer closely or land. After a crash the speed is back at 1×. An F-16 at full throttle low over the sea crosses in 13 minutes, or 16 seconds at 50×, and a Mavic 3 in over four hours, or five minutes. No tank or battery runs empty here, because most drones could not cross. [How the map is built, and its limits](../dashboard/live/assets/beam/README.md#florida-sim)

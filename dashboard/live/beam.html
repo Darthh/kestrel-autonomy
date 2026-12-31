@@ -78,6 +78,8 @@
             <li class="keys"><b><kbd>C</kbd></b>First or third person</li>
             <li class="keys"><b><kbd>M</kbd></b>Map of the area, scroll to zoom</li>
             <li class="keys hasty"><b><kbd>1</kbd>–<kbd>5</kbd></b>1, 5, 10, 20 or 50 times faster</li>
+            <li class="armed"><b>Click</b>Mark a target for the bombs</li>
+            <li class="keys armed"><b><kbd>B</kbd></b>Drop a bomb</li>
             <li class="keys"><b><kbd>R</kbd></b>Restart</li>
             <li class="keys"><b><kbd>H</kbd></b>Change aircraft</li>
             <li class="keys"><b><kbd>Esc</kbd></b>Leave</li>
@@ -102,6 +104,7 @@
         <div id="crash" hidden><strong id="why" role="alert"></strong><span id="countdown"></span></div>
         <div id="next" hidden><i id="arrow">▲</i><span id="away"></span></div>
         <div id="ghost" hidden></div>
+        <div id="aim" hidden><i></i><span></span></div>
         <dl id="race" hidden>
           <div><dt>Rings</dt><dd id="ring"></dd></div>
           <div><dt>Time</dt><dd id="time"></dd></div>
@@ -131,6 +134,7 @@
         <div class="stick" id="stick-right" aria-hidden="true"><i></i></div>
         <div id="haste" role="group" aria-label="Speed of the simulation" hidden></div>
         <div class="deck">
+          <button type="button" id="drop" title="B" aria-label="Drop a bomb" hidden>Bomb <b id="bombs"></b></button>
           <button type="button" id="eye" title="C">First person</button>
           <button type="button" data-map aria-pressed="false" title="M">Map</button>
           <button type="button" id="again" title="R">Restart</button>
@@ -146,6 +150,11 @@
       <section id="map" aria-label="Map of the area" hidden>
         <canvas id="chart" role="img" aria-label="The area from above, north up, with your place and the angle you see"></canvas>
         <div class="zoom"><button type="button" data-zoom="0.6" aria-label="Zoom in" title="Zoom in">+</button><button type="button" data-zoom="1.6667" aria-label="Zoom out" title="Zoom out">−</button><button type="button" data-map>Close</button></div>
+        <div id="waters" hidden>
+          <button type="button" id="borders" aria-pressed="true">Borders</button>
+          <p><i></i>Border <i class="limit"></i>12 nautical miles</p>
+          <p id="whose" role="status"></p>
+        </div>
       </section>
       <dialog id="hangar" aria-labelledby="hangar-title">
         <form method="dialog">
@@ -183,7 +192,8 @@
           >Photos, terrain and lidar: USGS.
           <span id="sources" hidden
             >Cuba and the sea: modified Copernicus Sentinel data 2023–2026 and Copernicus DEM. Heights in Havana:
-            <a href="https://sites.research.google/gr/open-buildings/temporal/" target="_blank" rel="noopener">Google Open Buildings</a>, CC BY 4.0.</span
+            <a href="https://sites.research.google/gr/open-buildings/temporal/" target="_blank" rel="noopener">Google Open Buildings</a>, CC BY 4.0. Borders at sea:
+            <a href="https://www.marineregions.org/" target="_blank" rel="noopener">Flanders Marine Institute</a>, CC BY 4.0.</span
           >
           Map data:
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>,

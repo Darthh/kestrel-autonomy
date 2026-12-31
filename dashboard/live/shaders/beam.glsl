@@ -53,6 +53,23 @@ float noise(vec2 p) {
              mix(hash(vec3(i+vec2(0,1),1)),hash(vec3(i+1.,1)),f.x),f.y);
 }
 float seen(vec3 p) { return distance(p,eye); }
+// What bombs have torn out of Florida Sim's map (beam-damage.ts): where each hit, the ground there, and how far its hole reaches.
+uniform int harms;
+uniform vec4 harm[32];
+/** How deep a point lies in the nearest of those holes: above 0 it is gone, and from there down to -1 it is scorched. */
+float torn(vec3 p) {
+  float deep = -9.;
+  for (int i=0;i<harms;i++) {
+    vec4 hole = harm[i];
+    float far = distance(p.xy,hole.xy);
+    if (far>2.4*hole.w) continue;
+    // Ragged, and a little wider the higher up.
+    float rag = .72+.34*noise(p.xy*.23+p.z*.13)+.2*noise(p.xy*.8+p.z*.6);
+    deep = max(deep,1.-far/(hole.w*rag*(1.+.35*(1.-exp(-max(0.,p.z-hole.z)*.02)))));
+    if (deep>0. && abs(p.z-hole.z)<.35) deep = -.05; // what lies flat on the ground stays, and the ground itself asks from far below
+  }
+  return deep;
+}
 // Shadows in the survey photos have a teal cast: fade it out of the darkest ground. And pale ground is lit twice, by the sun of
 // the photo and by the page's: take some of the first out.
 vec3 neutral(vec3 rgb) {
@@ -313,7 +330,7 @@ void main() {
   float sea = smoothstep(.35,.65,wet);
   vec3 image = photoAt(p);
   vec2 dx = dFdx(p), dy = dFdy(p);
-  float reach = distance(world,eye), paved = 0.;
+  float reach = distance(world,eye), paved = 0., hurt = harms>0 && !outside ? torn(vec3(p,-1e3)) : -9.;
   if (!outside && reach<ROAD_FAR) {
     int roads = roadLayer(p,false);
     if (roads>=0) {
@@ -344,6 +361,13 @@ void main() {
   // Hard shadows in the photo are blue on pale concrete. Pools are bluer still.
   float blue = min(image.g,image.b)-image.r;
   vec3 plain = mix(image,vec3(dot(image,vec3(.2,.4,.4))),smoothstep(.02,.07,blue)*(1.-smoothstep(.2,.3,blue))*(1.-grass)*(1.-sea));
+  if (hurt>-1.) {
+    // Scorched earth, hollowed out towards the middle.
+    float burnt = smoothstep(-.8,.1,hurt+.35*(noise(p*.6)-.5));
+    plain = mix(plain,vec3(.115,.1,.085)*(.6+.9*noise(p*1.9)),.93*burnt);
+    grass *= 1.-burnt;
+    n = normalize(n+vec3(torn(vec3(p.x+.6,p.y,-1e3))-hurt,torn(vec3(p.x,p.y+.6,-1e3))-hurt,0.)*5.*smoothstep(-.5,0.,hurt));
+  }
   vec3 rgb = groundLight(plain*1.12,world,n,grass,sand);
   vec2 spot = (p-pool.xy)/max(pool.z,1.);
   float glare = pool.z==0. ? 0. : texture(glow,.5+.5*spot).r*(1.-smoothstep(.9,1.,max(abs(spot.x),abs(spot.y))));
@@ -418,6 +442,8 @@ float bars(float x,float w) {
   return mix(1.-smoothstep(w*.5-soft*.5,w*.5+soft*.5,edge),w,smoothstep(.35,.9,soft));
 }
 void main() {
+  float hurt = harms>0 ? torn(world) : -9.;
+  if (hurt>0.) discard;
   if (casting!=0) return;
   float seed = kind.x, tall = kind.y, far = distance(world,eye);
   vec2 dx = dFdx(world.xy), dy = dFdy(world.xy);
@@ -543,6 +569,13 @@ void main() {
     emit += dark()*(pane-frame*.8)*on*lamp*(.95+.75*hash(vec3(room,seed+4.)));
     rgb *= mix(.72,1.,smoothstep(0.,14.,wall.y))*(1.-.28*close*smoothstep(1.2,0.,wall.y));
   }
+  if (hurt>-1.4) {
+    // Through a hole one sees the back of the other walls. Round it everything is black with soot.
+    if (dot(normal,world-eye)>0.) { rgb = vec3(.5,.47,.42)*(.75+.4*noise(wall.xy*1.3)); emit = vec3(0.); n = -normal; }
+    float soot = smoothstep(-1.1,0.,hurt+.5*(noise(world.xy*.5+world.z*.4)-.5));
+    rgb *= 1.-.8*soot;
+    emit *= 1.-soot;
+  }
   rgb = (kind.z>.5 && wall.z>.05 && kind.z<1.5 ? groundLight(rgb,world,n,0.,0.) : shine(rgb,world,n))+emit;
   color = vec4(air(wireframe(rgb,world,wires(bary)),world),1.);
 }
@@ -571,6 +604,7 @@ void main() {
 
 //// markFragment
 uniform sampler2D materials;
+uniform int ruin;   // 1 for rubble, which lies in the holes that bombs tear, and 2 for the insides of buildings, which show round them
 in vec3 world, normal;
 in vec2 wall, quad;
 flat in int look;
@@ -583,6 +617,8 @@ float bars(float x,float w) {
 void main() {
   vec4 paint = texelFetch(materials,ivec2(0,look),0), size = texelFetch(materials,ivec2(1,look),0);
   int kind = int(paint.a+.5);
+  float hurt = harms>0 ? torn(world) : -9.;
+  if (ruin!=1 && hurt>0. || ruin==2 && hurt<-.5) discard;
   if (kind==9) {
     // A lattice or a net: bars and diagonals, and the gaps between them.
     vec2 g = wall/size.x, f = abs(fract(g)-.5), s = fwidth(g);
@@ -639,6 +675,11 @@ void main() {
     float g = wall.y/size.x;
     rgb *= (1.-.4*close*smoothstep(.86,.98,fract(g))*(1.-smoothstep(.3,.8,fwidth(g))))*(.84+.26*hash(vec3(floor(g),floor(wall.x/3.),2.)));
   }
+  if (hurt>-1.4) {
+    float soot = ruin==1 ? .35+.5*noise(world.xy*.4) : smoothstep(-1.1,0.,hurt+.5*(noise(world.xy*.5+world.z*.4)-.5));
+    rgb *= 1.-.8*soot;
+    emit *= 1.-soot;
+  }
   rgb = shine(rgb,world,n)+emit;
   vec2 f = quad;
   float line = wires(f.x>f.y ? vec3(1.-f.x,f.x-f.y,f.y) : vec3(1.-f.y,f.y-f.x,f.x));
@@ -669,7 +710,7 @@ void main() {
   // Green ground, or dry grass, which is yellow but darker than sand.
   float grey = dot(image,vec3(.33,.45,.22)), warm = max(image.r,image.g)-image.b;
   float lush = max(smoothstep(.004,.05,image.g-max(image.r,image.b)),.8*smoothstep(.05,.11,warm)*smoothstep(.5,.4,grey));
-  if (lush<.2+.7*hash(key+3.)) return;
+  if (lush<.2+.7*hash(key+3.) || harms>0 && torn(vec3(p,-1e3))>-.6) return;
   // The ground as landVertex lays it: two triangles to a cell.
   vec2 g = f*100.;
   ivec2 c = ivec2(g)+1;
@@ -731,6 +772,7 @@ in vec3 world, bary, normal, leaf;
 in float bushy;
 out vec4 color;
 void main() {
+  if (harms>0 && torn(world)>-.35) discard;
   if (casting!=0) return;
   float close = 1.-smoothstep(60.,380.,distance(world,eye));
   vec3 rgb = mix(leaf,photoAt(world.xy)*.8,.35)*(.8+.4*noise(world.xy*1.7+world.z));
@@ -772,6 +814,7 @@ in vec3 world, normal;
 flat in vec2 look;
 out vec4 color;
 void main() {
+  if (harms>0 && torn(world+vec3(0.,0.,1.))>-.1) discard;
   if (casting!=0) return;
   float c = look.y;
   vec3 paint = c<.3 ? vec3(.86) : c<.5 ? vec3(.12,.12,.13) : c<.7 ? vec3(.5,.52,.54) : c<.8 ? vec3(.5,.08,.07)

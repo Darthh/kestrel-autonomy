@@ -1,5 +1,7 @@
 // KestrelBeam's maps from above, north up: the small one in the corner and the large one on M.
 import type { Area } from "./beam-area.ts";
+import { drawBorders } from "./beam-borders.ts";
+import type { Borders } from "./beam-borders.ts";
 import { picture } from "./beam-scene.ts";
 import { drawArrow, drawCone, measure, zoomMap } from "./compass.ts";
 import type { MapView } from "./compass.ts";
@@ -30,6 +32,8 @@ export class Chart {
   declare towns: Town[];
   declare arrived: () => void;
   declare view: MapView;
+  /** Shown while there are any. */
+  borders: Borders | null = null;
   /** Shared by all maps, the one used last at the end: null while a photo is on its way. */
   static photos = new Map<string, ImageBitmap | null>();
 
@@ -103,9 +107,6 @@ export class Chart {
         }
     }
 
-    const [mx, my] = [x(me.x), y(me.y)];
-    drawCone(c, mx, my, me.yaw, me.half, Math.min(110, Math.min(w, h) * 0.42));
-
     c.textBaseline = "middle";
     c.textAlign = "center";
     c.lineJoin = "round";
@@ -117,6 +118,9 @@ export class Chart {
       c.fillStyle = "#fff";
       c.fillText(text, tx, ty);
     };
+    if (this.borders) drawBorders(c, this.borders, x, y, w, h, write);
+    const [mx, my] = [x(me.x), y(me.y)];
+    drawCone(c, mx, my, me.yaw, me.half, Math.min(110, Math.min(w, h) * 0.42));
     for (const town of this.towns) {
       const [tx, ty] = [x(town.x), y(town.y)];
       if (scale < (town.small ? 0.06 : w < 300 ? 0.012 : 0) || tx < 0 || tx > w || ty < 0 || ty > h) continue;

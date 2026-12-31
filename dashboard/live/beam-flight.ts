@@ -107,6 +107,8 @@ export class Flight {
   legs = 0;
   /** Its wheels are down. */
   gear = false;
+  /** Bombs left below it, or undefined where it carries none that one could drop. */
+  bombs?: number;
   /** Seconds in the air, and how many a full tank or battery gives.
    *  shortcut: its published range at top speed, burnt evenly; give each aircraft its endurance if hovering should cost more than cruising. */
   aloft = 0;
@@ -443,6 +445,29 @@ async function mix(scene: BeamScene) {
   const ready = await scene.ready({ craft, plume, fire, spark });
   paints.set(scene, { craft: ready.craft, plume: ready.plume, explosion: new Explosion(scene.gl, { fire: ready.fire, spark: ready.spark }) });
 }
+/** The programs that draw aircraft, what they drop and what blows up. */
+export async function palette(scene: BeamScene) {
+  if (!painting.has(scene)) painting.set(scene, mix(scene));
+  await painting.get(scene);
+  return paints.get(scene)!;
+}
+/** A part of a model on the graphics card. */
+export type Piece = Pick<MeshPart, "name" | "pivot" | "axis" | "reach"> & { vao: WebGLVertexArrayObject; count: number; type: number; buffers: WebGLBuffer[] };
+export function upload(gl: WebGL2RenderingContext, { name, pivot, axis, reach, vertices, indices }: MeshPart): Piece {
+  const vao = gl.createVertexArray(),
+    buffers = [gl.createBuffer(), gl.createBuffer()];
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0]);
+  gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[1]);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+  for (const [slot, numbers, offset] of [[0, 3, 0], [1, 3, 12], [2, 4, 24]]) {
+    gl.enableVertexAttribArray(slot);
+    gl.vertexAttribPointer(slot, numbers, gl.FLOAT, false, 40, offset);
+  }
+  gl.bindVertexArray(null);
+  return { name, pivot, axis, reach, vao, buffers, count: indices.length, type: indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
+}
 /** An aircraft in the scene, and its shadow on what lies below. */
 export class Craft implements Actor {
   flight: Flight | null = null;
@@ -458,7 +483,7 @@ export class Craft implements Actor {
   tip = 1.5;
   /** From its middle down to its wheels, or to its lowest point where it has none, in the model's own units. */
   low = 0;
-  parts: (Pick<MeshPart, "name" | "pivot" | "axis" | "reach"> & { vao: WebGLVertexArrayObject; count: number; type: number; buffers: WebGLBuffer[] })[] = [];
+  parts: Piece[] = [];
   constructor(scene: BeamScene) {
     this.gl = scene.gl;
     this.scene = scene;
@@ -471,36 +496,21 @@ export class Craft implements Actor {
     if (!response.ok) throw new Error("This aircraft did not load. Try again, or pick another.");
     const parts = decode(await response.arrayBuffer()),
       gl = this.gl;
-    if (!painting.has(this.scene)) painting.set(this.scene, mix(this.scene));
-    await painting.get(this.scene);
+    await palette(this.scene);
     if (this.id !== id) return; // another was asked for meanwhile, or it has left
     this.clear();
     const reach = [Infinity, -Infinity, Infinity, -Infinity];
     if (Object.hasOwn(jets, id)) parts.push(undercarriage(parts, jets[id].size));
     let low = 0;
     for (const { name, pivot, vertices } of parts) if (!name.startsWith("Rotor_")) for (let i = 1; i < vertices.length; i += 10) low = Math.min(low, vertices[i] + pivot[1]);
-    this.parts = parts
-      .map(({ name, pivot, axis: about, reach: long, vertices, indices }) => {
-        for (let i = 0; i < vertices.length; i += 10)
-          for (const [k, axis] of [0, 2].entries()) {
-            const v = vertices[i + axis] + pivot[axis];
-            reach[2 * k] = Math.min(reach[2 * k], v);
-            reach[2 * k + 1] = Math.max(reach[2 * k + 1], v);
-          }
-        const vao = gl.createVertexArray(),
-          buffers = [gl.createBuffer(), gl.createBuffer()];
-        gl.bindVertexArray(vao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0]);
-        gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[1]);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-        for (const [slot, numbers, offset] of [[0, 3, 0], [1, 3, 12], [2, 4, 24]]) {
-          gl.enableVertexAttribArray(slot);
-          gl.vertexAttribPointer(slot, numbers, gl.FLOAT, false, 40, offset);
+    for (const { pivot, vertices } of parts)
+      for (let i = 0; i < vertices.length; i += 10)
+        for (const [k, axis] of [0, 2].entries()) {
+          const v = vertices[i + axis] + pivot[axis];
+          reach[2 * k] = Math.min(reach[2 * k], v);
+          reach[2 * k + 1] = Math.max(reach[2 * k + 1], v);
         }
-        gl.bindVertexArray(null);
-        return { name, pivot, axis: about, reach: long, vao, buffers, count: indices.length, type: indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
-      });
+    this.parts = parts.map((part) => upload(gl, part));
     this.span = Math.max(reach[1] - reach[0], reach[3] - reach[2]);
     this.low = -low;
     this.tip = Object.hasOwn(jets, id) ? 1e9 : reach[3]; // a jet has lamps of its own
@@ -561,6 +571,7 @@ export class Craft implements Actor {
       gl.bindVertexArray(part.vao);
       gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
     }
+    if (!panes) this.scene.stores?.hang(this, paint);
   }
   /** The canopy, and the jet or two behind it. */
   glow(scene: BeamScene, use: (p: Program) => void, shot: Shot) {

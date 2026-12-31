@@ -16,6 +16,13 @@ const PER_VISITOR = 10;
 const FASTEST = 30;
 /** Messages a second that end the connection: Cloudflare charges for those that are passed over too. */
 const FLOOD = 100;
+/** The one area with bombs, and metres from its middle to its east and north edges, as in its site.json; a test compares them. */
+export const BOMBED = { area: "florida", half: [124_000, 148_000] };
+/** ms for which a bomb's hole stays on the map, as in dashboard/live/beam-damage.ts; a test compares them. And the most holes that a server
+ *  remembers, in all and of one visitor. */
+export const MEND = 300_000,
+  HOLES = 240,
+  EACH = 60;
 /** ms without a word, after which a place is given away. The page sends a ping every 30 s. */
 const SILENT = 90_000;
 
@@ -46,6 +53,8 @@ interface Seat {
   server: string;
   visitor: string;
   since: number;
+  /** Whether there are bombs where this one flies. */
+  bombs: boolean;
 }
 
 export async function enterBeam(request: Request, env: Env, now = Date.now()) {
@@ -57,7 +66,7 @@ export async function enterBeam(request: Request, env: Env, now = Date.now()) {
   if (!AREAS.includes(area)) return new Response("No such area.", { status: 404 });
   const person = await signedIn(request, env, now);
   // Fresh headers: the object believes these.
-  const headers = { upgrade: "websocket", "x-kestrel-name": person?.username ?? "", "x-kestrel-visitor": visitor(request) };
+  const headers = { upgrade: "websocket", "x-kestrel-name": person?.username ?? "", "x-kestrel-visitor": visitor(request), "x-kestrel-area": area };
   return env.BEAM.get(env.BEAM.idFromName(area)).fetch("https://beam/", { headers });
 }
 
@@ -67,6 +76,8 @@ export class BeamServers {
   seats = new Map<Socket, Seat>();
   /** Messages in the second that began at the first number. */
   pace = new Map<Socket, [since: number, count: number]>();
+  /** Where bombs went off on each server. shortcut: forgotten when the object sleeps, some seconds after the last word; store them if that shows. */
+  holes = new Map<string, { at: number[]; since: number; visitor: string }[]>();
 
   constructor(context: Context) {
     this.context = context;
@@ -81,11 +92,11 @@ export class BeamServers {
   fetch(request: Request) {
     const from = request.headers.get("x-kestrel-visitor") ?? "",
       [client, server] = new WebSocketPair();
-    if (!this.join(server, request.headers.get("x-kestrel-name") ?? "", from)) return new Response("Too many connections from here.", { status: 429 });
+    if (!this.join(server, request.headers.get("x-kestrel-name") ?? "", from, request.headers.get("x-kestrel-area") ?? "")) return new Response("Too many connections from here.", { status: 429 });
     return new Response(null, { status: 101, webSocket: client } as ResponseInit);
   }
 
-  join(socket: Socket, username: string, from: string, now = Date.now()) {
+  join(socket: Socket, username: string, from: string, area: string, now = Date.now()) {
     for (const [other, seat] of this.seats)
       if (other.readyState > 1 || now - Math.max(seat.since, this.context.getWebSocketAutoResponseTimestamp(other)?.getTime() ?? 0) > SILENT) this.leave(other);
     const all = [...this.seats.values()];
@@ -100,17 +111,27 @@ export class BeamServers {
     while (!name || (!username && all.some((s) => s.name === name))) name = `Guest ${any(1000, 9000)}`;
     let id = 0;
     while (!id || all.some((s) => s.id === id)) id = any(1, 1e9);
-    const seat: Seat = { id, name, server, visitor: from, since: now };
+    const seat: Seat = { id, name, server, visitor: from, since: now, bombs: area === BOMBED.area };
     this.context.acceptWebSocket(socket);
     socket.serializeAttachment(seat);
     const people = all.filter((s) => s.server === server).map((s) => ({ id: s.id, name: s.name }));
     this.seats.set(socket, seat);
-    this.send(socket, JSON.stringify({ you: id, name, server, places: PLACES, people }));
+    const hits = this.standing(server, now).map(({ at, since }) => [...at, now - since]);
+    this.send(socket, JSON.stringify({ you: id, name, server, places: PLACES, people, ...(hits.length && { hits }) }));
     this.tell(socket, JSON.stringify({ join: id, name }));
     return true;
   }
 
-  /** `[]` from someone who is only looking, and `[aircraft, ms, x, y, z, yaw, pitch, roll]` from someone who flies. */
+  /** The holes that have not mended yet. */
+  standing(server: string, now: number) {
+    const left = (this.holes.get(server) ?? []).filter(({ since }) => now - since < MEND);
+    if (left.length) this.holes.set(server, left);
+    else this.holes.delete(server);
+    return left;
+  }
+
+  /** `[]` from someone who is only looking, `[aircraft, ms, x, y, z, yaw, pitch, roll]` from someone who flies, and `{hit:[x,y,z]}` from
+   *  someone whose bomb has gone off. */
   webSocketMessage(socket: Socket, message: unknown, now = Date.now()) {
     const seat = this.seats.get(socket);
     if (!seat) return;
@@ -124,6 +145,15 @@ export class BeamServers {
       place = JSON.parse(message);
     } catch {
       return;
+    }
+    const hit = (place as { hit?: unknown } | null)?.hit;
+    if (Array.isArray(hit)) {
+      const [x, y] = BOMBED.half;
+      if (!seat.bombs || hit.length !== 3 || !hit.every((n, i) => typeof n === "number" && Math.abs(n) < [x, y, 10_000][i])) return;
+      const holes = this.standing(seat.server, now);
+      if (holes.length >= HOLES || holes.filter(({ visitor }) => visitor === seat.visitor).length >= EACH) return;
+      this.holes.set(seat.server, [...holes, { at: hit as number[], since: now, visitor: seat.visitor }]);
+      return this.tell(socket, JSON.stringify({ hit }));
     }
     if (!Array.isArray(place)) return;
     const [aircraft, ...numbers] = place as unknown[];
