@@ -273,7 +273,7 @@ Open [KestrelNav](https://kestrel-autonomy.com/live/#kestrelnav) to the right of
 
 **Real place** (**V**) shows San Diego itself, in 3D as in KestrelBeam, instead of the map that the drone carries. It is on while the route is set, and can be switched on in flight.
 
-The black map with its wire mesh is the map that the drone carries. The aerial photo appears where its camera has been. The orange line is where it thinks it is, and the green one where it is. **Position error** at the bottom is the distance between the two. Over eight flights of the standard route it was 6 m at most, and the drone landed within 5 m of its mark. On eleven random routes, some between the towers and some from the top of Point Loma, it was 8 m at most, and every flight landed within 5 m of its last point.
+The black map with its wire mesh is the map that the drone carries. The aerial photo appears where its camera has been. The orange line is where it thinks it is, and the green one where it is. **Position error** at the bottom is the distance between the two. Over eight flights of the standard route it was 6 m at most, and the drone landed within 5 m of its mark. On seven random routes, some between the towers and some from the top of Point Loma, it was 8 m at most, and every flight landed within 5 m of its last point.
 
 | Aid | What it does | Where it fails |
 |---|---|---|

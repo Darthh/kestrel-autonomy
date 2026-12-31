@@ -38,8 +38,9 @@ let classes: string[] = [];
 let plan: Plan,
   path: Vec3[] = [],
   datum = 0;
-/** Which of marks() is picked, or -1, and whether the last check found that the plan can be flown. */
+/** Which of marks() is picked, or -1, whether a check of the plan is under way, and whether the last one found that it can be flown. */
 let picked = -1,
+  checking = false,
   sound = false;
 const ask = (worker: Worker, what: Ask) => worker.postMessage(what);
 /** The last two moments, and when they came: the picture runs smoothly from one to the other. */
@@ -112,7 +113,8 @@ function drawn() {
   $<HTMLButtonElement>("add").disabled = plan.stops.length >= MOST;
   sound = false;
   $<HTMLButtonElement>("launch").disabled = true;
-  ask(flight, { do: "check", plan });
+  if (!checking) ask(flight, { do: "check", plan }); // else once that one is back
+  checking = true;
 }
 function pick(i: number) {
   picked = i;
@@ -174,6 +176,7 @@ function see(place: boolean) {
   seeing = place;
   $("real").setAttribute("aria-pressed", String(place));
   if (!place) real.close();
+  real.failed = false;
 }
 
 let quiet = 0;
@@ -198,10 +201,13 @@ const NEWS: Record<string, (detail: string) => string> = {
 
 function hear({ data }: MessageEvent<Tell>) {
   if (data.tell === "error") {
+    checking = false;
     write("status", data.message);
     $("status").hidden = false;
   } else if (data.tell === "checked") {
-    if (JSON.stringify(data.plan) !== JSON.stringify(plan)) return; // it has changed since
+    if (JSON.stringify(data.plan) !== JSON.stringify(plan)) return ask(flight, { do: "check", plan }); // it has changed since
+    checking = false;
+    $("status").hidden = true;
     sound = !data.flaw;
     $<HTMLButtonElement>("launch").disabled = !sound;
     write("flaw", data.flaw);
@@ -577,6 +583,11 @@ function frame(at: number) {
   const down = (code: string) => Number(keys.has(code) && !keys.has("ShiftLeft") && !keys.has("ShiftRight")); // with Shift they move a point
   orbit.yaw += (down("ArrowRight") - down("ArrowLeft")) * 1.4 * dt;
   orbit.pitch = clamp(orbit.pitch + (down("ArrowUp") - down("ArrowDown")) * dt, 0.08, 1.45);
+  if (at > quiet) $("advice").hidden = true;
+  if (seeing && real.failed) {
+    see(false);
+    say("The real place did not load. Select Real place to try again.");
+  }
   if (seeing && !real.scene) void real.open();
 
   // The drone between the last two moments; before the flight, at its start.
@@ -593,7 +604,6 @@ function frame(at: number) {
   if (at - told > 100 && now) {
     told = at;
     drawText(now);
-    if (at > quiet) $("advice").hidden = true;
     const [x, y] = place(now.truth);
     if (!looking && !now.over && now.height > 25 && at - seen > 250 && (snap?.x !== x || snap.y !== y)) {
       [looking, seen] = [true, at];
