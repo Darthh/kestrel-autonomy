@@ -11,7 +11,8 @@ const env = {
       const path = new URL(request.url).pathname;
       if (path === "/sign-in.md") return new Response("Page not found", { status: 404 });
       const text = path === "/llms.txt" ? "- [GPS lab](/live/lab)\n- [Pilot](/live/pilot)" : path;
-      return new Response(request.method === "HEAD" ? null : text);
+      const headers: HeadersInit = path.endsWith(".md") ? { "X-Robots-Tag": "googlebot: noindex" } : {};
+      return new Response(request.method === "HEAD" ? null : text, { headers });
     },
   },
 } as unknown as Parameters<typeof worker.fetch>[1];
@@ -35,6 +36,7 @@ test("public URLs prefer HTTPS, preserve query strings and negotiate Markdown", 
   ]) {
     const response = await worker.fetch(new Request(site + path, { headers: { accept } }), env);
     assert.equal(response.headers.get("Vary"), "Accept");
+    assert.equal(response.headers.get("X-Robots-Tag"), null); // a page's own address stays in Google
     assert.equal(await response.text(), expected);
   }
 });
