@@ -62,6 +62,17 @@ test("what tools bring back is part of a question, up to a limit", async () => {
   assert.equal((await s.say(result)).status, 429, "forged tool results end too");
 });
 
+test("many accounts at one address cannot use up everyone's share", async () => {
+  const s = site();
+  let answered = 0;
+  for (let i = 0; i < 14; i++) {
+    await s.signIn("u" + i);
+    for (let k = 0; k < 50; k++) if ((await s.say(ask(), { who: "u" + i })).status === 200) answered++;
+  }
+  assert.equal(answered, 600);
+  assert.equal((await s.say(ask(), { ip: "192.0.2.9" })).status, 200);
+});
+
 test("only Sonnet is asked, with the rules, the tools of that simulator and the key of the server", async () => {
   const s = site();
   await s.say(ask(), { sim: "vbat" });
@@ -85,6 +96,7 @@ test("a question that Claude does not answer is not counted, and the reason stay
   }
   console.error = error;
   assert.equal((await s.say(null, { method: "GET" })).left, 5);
+  assert.equal((await s.DB.prepare("SELECT count FROM RateLimit WHERE key = 'ask:all'").first())!.count, 0, "nor from everyone's share");
   assert.equal((await site("").say(ask())).status, 503, "without a key it says so");
 });
 

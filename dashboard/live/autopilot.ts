@@ -26,6 +26,8 @@ export interface Craft {
   readonly rate: number;
   /** The steepest bank that its wings carry it in now. */
   steepest(): number;
+  /** How high it can fly, metres. */
+  readonly ceiling: number;
   /** The highest thing over a point. */
   surface(x: number, y: number): number;
 }
@@ -42,7 +44,8 @@ export interface Field extends Place {
 export interface Land {
   half: readonly number[];
   ground(x: number, y: number): number;
-  wet(x: number, y: number): boolean;
+  /** Where nothing may land: water, or trees. */
+  bad(x: number, y: number): boolean;
 }
 type Task =
   /** Go there, `short` metres before it, and stay: what hovers stands still, a wing circles. */
@@ -124,7 +127,7 @@ export class Autopilot {
       return "";
     }
     const spot = this.dry(place);
-    if (!spot) return "There is only water around there.";
+    if (!spot) return "There is no dry and level ground around there.";
     this.begin({ do: "descend", ...spot, name: place.name, down: false });
     return "";
   }
@@ -154,7 +157,7 @@ export class Autopilot {
     for (let r = 0; r < 4000; r += r < 200 ? 10 : 60)
       for (let k = 0, n = r ? 12 : 1; k < n; k++) {
         const [u, v] = [x + r * Math.sin((k / n) * 2 * Math.PI), y + r * Math.cos((k / n) * 2 * Math.PI)];
-        if (this.inside(u, v, 120) && !land.wet(u, v) && level(u, v) && (!r || this.craft.surface(u, v) < land.ground(u, v) + 0.5)) return { x: u, y: v };
+        if (this.inside(u, v, 120) && !land.bad(u, v) && level(u, v) && (!r || this.craft.surface(u, v) < land.ground(u, v) + 0.5)) return { x: u, y: v };
       }
     return null;
   }
@@ -307,7 +310,8 @@ export class Autopilot {
       turned = far > 60 ? clamp(Math.cos(wrap(way - craft.yaw)), 0.05, 1) : 1;
     if (task.down) this.wall = Infinity;
     const hands = this.move(Math.sin(way), Math.cos(way), turned * Math.min(craft.top * this.pace, 0.35 * far, Math.sqrt(3 * far)), far > 15 ? way : craft.yaw);
-    return task.down ? { ...hands, lift: -clamp((0.7 + 0.3 * Math.max(0, height)) / reach.sink, 0.05, 1) } : hands;
+    // Over the last metres the simulator slows it down, and a large rotor's cushion of air has to be pushed through.
+    return task.down ? { ...hands, lift: height < 3 ? -1 : -clamp((0.7 + 0.3 * height) / reach.sink, 0, 1) } : hands;
   }
 
   // --- what flies on wings
