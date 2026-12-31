@@ -359,7 +359,12 @@ void runAutopilot(const Options& o) {
   Scenario there = s0;
   there.survey = {};  // its own may be one that the simulator refuses
   there.waypoints = {Vec3(s0.home[0], s0.home[1], -s0.altitude)};
-  const Vec3 pad(s0.home[0], s0.home[1], AgentSim(there, o.seed).truth().p.z());
+  Vec3 pad(s0.home[0], s0.home[1], 0.0);
+  try {
+    pad.z() = AgentSim(there, o.seed).truth().p.z();
+  } catch (const std::exception& e) {  // as without the decoded atlas: every start will be refused
+    std::cout << "kestrel_mavlink: no ground to fly over yet: " << e.what() << std::endl;
+  }
   const auto raised = [&](bool follow) { return follow ? 0.0 : -pad.z(); };  // what to add for the scenario
   const double lowest = s0.safety_monitor ? kLowestPlan : 0.0;
 
