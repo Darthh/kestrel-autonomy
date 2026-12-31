@@ -42,6 +42,8 @@ const PYLON = 0.36,
   G = 9.81;
 /** How long smoke stands over a hit, seconds. */
 const BURNS = { wet: 14, built: 70, open: 22 };
+/** How large an explosion is, and how long it smokes, by what it hit. */
+const blaze = (built: boolean, wet: boolean) => ({ size: built ? 0.95 : wet ? 0.8 : 0.85, life: built ? BURNS.built : wet ? BURNS.wet : BURNS.open });
 /** The most explosions drawn at a time. */
 const BLASTS = 5;
 
@@ -334,7 +336,7 @@ export class Bombs implements Actor {
       built = Math.max(0, ...this.scene.over(x, y).map(([, top]) => top - ground)) > 2,
       hit: Hit = { at: [...at], since, ground, wet };
     this.damage.hits.push(hit);
-    this.ruins.push({ hit, size: built ? 0.95 : wet ? 0.8 : 0.85, life: wet && !built ? BURNS.wet : built ? BURNS.built : BURNS.open });
+    this.ruins.push({ hit, ...blaze(built, wet) });
     this.shade(this.now);
     if (this.now - since < 1000) this.heard(length(at.map((v, i) => v - this.scene.eye[i])));
   }
@@ -365,6 +367,8 @@ export class Bombs implements Actor {
       ruin.hit.ground = scene.height(at[0], at[1]);
       ruin.hit.wet = scene.wet(at[0], at[1]);
       const shells = scene.round(at[0], at[1], RADIUS).filter(({ ring, top }) => top > ruin.hit.ground + 1 && touches(ring, at, 0.9 * RADIUS));
+      // Far off, or for who joins late, nothing was known of the houses when it went off.
+      if (shells.length) Object.assign(ruin, blaze(true, ruin.hit.wet));
       const put = (solid: Solid) => {
         const { vao, buffers } = scene.nearby.mesh(solid.bytes.slice(0, 4 * MARK_STRIDE * solid.count), solid.indices());
         return { vao, buffers, count: 6 * solid.count };
