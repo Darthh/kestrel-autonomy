@@ -37,7 +37,7 @@ def test_taking_an_imu_error_away_does_not_bring_back_the_one_of_its_profile():
 
 
 def test_the_simulator_knows_every_condition_and_accepts_its_harmless_value(tmp_path):
-    known = (runner.ROOT / "src" / "scenario.cpp").read_text(encoding="utf-8")
+    known = (runner.ROOT / "src" / "simulation" / "scenario.cpp").read_text(encoding="utf-8")
     keys = [*investigate.LISTS, *investigate.VALUES, *investigate.PROTECTIONS, *investigate.DETAILS, *investigate.WIND]
     assert [k for k in keys if f'"{k}"' not in known] == []
     calm = {k: v for k, v in investigate.VALUES.items() if v is not None} | dict.fromkeys(investigate.WIND, "0")
