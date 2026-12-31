@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 // The page, as far as starting a flight needs it.
 const elements = new Map<string, { hidden: boolean; textContent: string }>();
-const element = (id: string) => elements.get(id) ?? (elements.set(id, { hidden: true, textContent: "" }), elements.get(id)!);
+const element = (id: string) => elements.get(id) ?? (elements.set(id, Object.assign({ hidden: true, textContent: "" }, { querySelectorAll: () => [] })), elements.get(id)!);
 Object.assign(globalThis, { document: { getElementById: element }, window: globalThis, matchMedia: () => ({ matches: false }) });
 const { Cockpit } = await import("../../dashboard/live/beam-cockpit.ts");
 
@@ -48,6 +48,18 @@ test("the aircraft picked last is the one that flies, whichever arrives first or
     assert.equal(element("flight").hidden, false);
     clearTimeout(c.said);
   }
+});
+
+test("time runs at its own pace again in the hangar and after leaving", () => {
+  const c = cockpit({});
+  c.hurry(50);
+  c.leave();
+  assert.equal(c.haste, 1);
+  Object.assign(c, { sort() {} });
+  Object.assign(element("hangar"), { showModal() {} });
+  c.hurry(50);
+  c.choose();
+  assert.equal(c.haste, 1);
 });
 
 test("Q climbs and E descends, the side arrows turn, and the other two do nothing", () => {

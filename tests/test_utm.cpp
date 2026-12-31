@@ -109,6 +109,11 @@ TEST(Utm, ReadsOpenSkyStyleTrafficAndInterpolates) {
   EXPECT_THROW(AdsbTraffic::read(missing, o), std::runtime_error);
   std::istringstream backwards("time,icao24,lat,lon,geoaltitude,velocity,heading,vertrate\n5,a,1,2,3,4,5,6\n4,a,1,2,3,4,5,6\n");
   EXPECT_THROW(AdsbTraffic::read(backwards, o), std::runtime_error);
+  // An aircraft that is nowhere would never come close to anyone.
+  for (const char* row : {"0,a,nan,2,3,4,5,6", "0,a,1,2,3,inf,5,6", "nan,a,1,2,3,4,5,6"}) {
+    std::istringstream nowhere(std::string("time,icao24,lat,lon,geoaltitude,velocity,heading,vertrate\n") + row + "\n");
+    EXPECT_THROW(AdsbTraffic::read(nowhere, o), std::runtime_error) << row;
+  }
 }
 
 TEST(Utm, AdsbInDropsQuantisesAndExpires) {

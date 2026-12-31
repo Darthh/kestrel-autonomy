@@ -214,9 +214,9 @@ export function lots(detail: Pick<Detail, "ribbons" | "points">, x: number, y: n
   const places = new Float32Array([...squares.values()].flat()),
     stands: Omit<Stand, "prop">[] = [];
   let first = 0;
-  for (const [square, some] of squares) {
-    const row = ((square % 1000) + 1500) % 1000 - 500; // the northern square's number, which may be below 0
-    stands.push({ x: ((square - row) / 1000 + 0.5) * CELL, y: (row + 0.5) * CELL, first, count: some.length / 5 });
+  for (const some of squares.values()) {
+    const [x, y] = [some[0], some[1]].map((v) => (Math.floor(v / CELL) + 0.5) * CELL); // the middle of the square, by its first car
+    stands.push({ x, y, first, count: some.length / 5 });
     first += some.length / 5;
   }
   return { places, stands };

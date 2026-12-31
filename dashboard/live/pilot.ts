@@ -282,8 +282,8 @@ function tick(now: number) {
   // Do not fly through a long browser stall or a suspended tab.
   if (elapsed > 1 && !f.wreck) return pause();
   accumulator += Math.min(elapsed, 1) * pace;
-  // A graphics card that cannot keep up gets fewer pixels, until it can.
-  late = Math.max(0, late + (elapsed > 0.028 ? 1 : -1));
+  // A graphics card that cannot keep up gets fewer pixels, until it can. Some phones show no more than 30 pictures a second to save power.
+  late = Math.max(0, late + (elapsed > 0.036 ? 1 : -1));
   if (late > 45 && sharp > 0.5) {
     late = 0;
     sharp *= 0.85;

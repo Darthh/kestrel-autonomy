@@ -115,7 +115,8 @@ def score(runs, mission):
             elif case.startswith("survey") or case == "gps_loss":
                 each = [survey(f, mission) for f in flights]
                 done = [e for e in each if e["finished"]]
-                numbers = {"flights": len(each), "finished": len(done)}
+                planned = mission["gps_loss"]["seeds"] if case == "gps_loss" else len(each)  # a flight without a file did not finish
+                numbers = {"flights": planned, "finished": len(done)}
                 for key in (done[0] if done else {}):
                     if key != "finished":
                         numbers[key] = float(np.median([e[key] for e in done]))

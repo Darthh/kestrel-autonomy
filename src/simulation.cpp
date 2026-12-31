@@ -337,18 +337,15 @@ struct AgentSim::State : NavChannel {
         vehicle(truth_spec, scenario.wind, terrain, rng, Vec2(scenario.home[0], scenario.home[1])),
         params(paramsFrom(spec, filterWind(scenario), scenario.imu_noise_scale, bodyDrag(scenario))), tan(map, kTerrainParticles, seed + 17), mission(s),
         safety(safetyLimits(s)), csv(telemetry), ground(kMapSeed, scenario.map_featureless, seed, site), map_rng(seed + 23) {
-    if (s.buildings || s.onboard_map) {
-      if (s.buildings_surveyed) {
-        mission.setMap(map_owner);
-      } else {
-        Terrain bare = map;
-        bare.setBuildings(nullptr);
-        mission.setMap(std::make_shared<const Terrain>(std::move(bare)));
-      }
+    if (!s.buildings_surveyed) {
+      Terrain bare = map;
+      bare.setBuildings(nullptr);
+      surveyed = std::make_shared<const Terrain>(std::move(bare));
     }
+    if (s.buildings || s.onboard_map) mission.setMap(surveyed);
     if (s.radar_altimeter) radar.emplace(seed + 97);
     if (s.terrain_follow) mission.followTerrain(map);
-    if (s.safe_landing) mission.setLandingMap(map_owner);
+    if (s.safe_landing) mission.setLandingMap(surveyed);
     if (s.onboard_map) obstacles.emplace(Vec2(s.home[0], s.home[1]));
     map_lidar_rng = Rng(seed + 83);
     if (s.lidar_odometry) {
@@ -387,6 +384,8 @@ struct AgentSim::State : NavChannel {
       const double wrong = map.unsure() / s.altitude;
       params.scale_rw = std::hypot(params.scale_rw, wrong * std::sqrt(2.0 * s.cruise_speed / map.errorLength()));
     }
+    // What a turn of the lidar says is half a turn old, however quick the camera is.
+    if (s.lidar_odometry) params.history = std::max(params.history, static_cast<int>(every(spec.imu_rate, kSweepRate) / 2) + 8);
     vehicle.setTailsitter(scenario.airframe == "tailsitter");
     vehicle.setPayloadFraction(scenario.payload_fraction);
     vehicle.setMotors(scenario.thrust_to_weight, scenario.motor_tau);
@@ -521,6 +520,7 @@ struct AgentSim::State : NavChannel {
   const Terrain& terrain;
   std::shared_ptr<const Terrain> map_owner;  // and what the drone has of it: the same, or a worse one
   const Terrain& map;
+  std::shared_ptr<const Terrain> surveyed = map_owner;  // the same without the buildings that nobody told the drone of
   Vehicle vehicle;
   FilterParams params;
   std::vector<NavChannel> spares;  // channels not flown on, kept up to date
@@ -598,6 +598,7 @@ struct AgentSim::State : NavChannel {
   double jamming_db = 0.0;      // the rise of the noise as the receiver measures it, smoothed
   bool jamming_noticed = false;
   std::array<bool, 17> sat_held{};  // per PRN: the receiver follows it
+  double jammed_rate_var = 0.0;     // (m/s)^2, what jamming adds to the velocity of the latest fix
   int sats_held = 0;            // of those in view
   double jam_fade = 0.0;        // dB: how the antenna happens to look at the jammer
   Vec3 jam_place = Vec3::Zero();  // where the drone believed it was, smoothed like jamming_db
@@ -897,7 +898,7 @@ struct AgentSim::State : NavChannel {
     }
     if (t - jam_looked < (jam_told ? kThenEvery : kLookEvery)) return;
     jam_looked = t;
-    jam_finder.look(t, map);
+    jam_finder.look(t, *surveyed);
     const auto& found = jam_finder.found();
     if (!found && jam_told) {
       jam_told.reset();
@@ -960,7 +961,11 @@ struct AgentSim::State : NavChannel {
         rho.push_back(r);
       }
     }
-    for (const Satellite& sat : sky) var += jammedVar(sat, rangeNoise) / static_cast<double>(sky.size());
+    jammed_rate_var = 0.0;
+    for (const Satellite& sat : sky) {
+      var += jammedVar(sat, rangeNoise) / static_cast<double>(sky.size());
+      jammed_rate_var += jammedVar(sat, rateNoise) / static_cast<double>(sky.size());
+    }
     const GnssSolution sol = solveGnss(sky, rho, s.gnss_multipath > 0.0 || jamming > 0.0 ? std::sqrt(var) : s.gnss_range_sigma, s.raim, raim_excluded);
     raimEvents(sol.ok, sol.excluded_prn, sol.held_out_nis, t,
                sol.used < 4 ? std::to_string(sol.used) + " satellites in view; GPS not used" : "fault not attributable; GPS not used");
@@ -1793,7 +1798,8 @@ bool AgentSim::State::step() {
         Vec3 v = vehicle.truth().v + gps_vel_rng.normal3(truth_spec.gps_vel_sigma);
         // A false position that walks east reports that speed as well, once for each spoofer that walks it.
         v.y() += s.gps_spoof_rate * ((spoof_start >= 0.0) + (spoof_entry >= 0.0));
-        const Measurement m = gpsVelocityMeasurement(v, spec.gps_vel_sigma);
+        if (jammed_rate_var > 0.0) v += jam_rng.normal3(std::sqrt(jammed_rate_var));
+        const Measurement m = gpsVelocityMeasurement(v, std::sqrt(sq(spec.gps_vel_sigma) + jammed_rate_var));
         eachChannel([&](NavChannel& c, std::vector<Event>* log) {
           if (c.backup) c.evidence = std::max(0.0, c.evidence - nav::logLikelihood(*c.nav, m) + c.backup->update(m));
           fuse(*c.nav, m, c.gps_vel_health, "gps_velocity", tn, log);

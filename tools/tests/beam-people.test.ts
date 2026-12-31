@@ -4,6 +4,7 @@ import { models, proxy, specs } from "../../dashboard/live/airframes.ts";
 import type { World } from "../../dashboard/live/beam-flight.ts";
 import { LANDMARKS } from "../../dashboard/live/beam-labels.ts";
 import { People, Track } from "../../dashboard/live/beam-people.ts";
+import { jets } from "../../dashboard/live/jets.ts";
 import { STYLES, Tour, tours } from "../../dashboard/live/beam-tours.ts";
 
 const DAY = 86400_000,
@@ -115,6 +116,18 @@ test("another pilot moves smoothly between late and uneven reports", () => {
   }
   assert.ok(Math.abs(last - (6000 - 260) * 0.2) < 12);
   assert.equal(track.at(20000), null); // no longer heard of
+});
+
+test("a jet at 50 times its speed moves as smoothly", () => {
+  const track = new Track(),
+    speed = (50 * Math.max(...Object.values(jets).map(({ high }) => high))) / 3.6e3; // m a ms
+  let last = NaN;
+  for (let now = 0; now < 3000; now += 20) {
+    if (now % 100 === 0) track.add(now, [0, now * speed, 100, 0, 0, 0], now);
+    const y = track.at(now)?.[1] ?? NaN;
+    if (now > 1000) assert.ok(Math.abs(y - last - 20 * speed) < 1, `moved ${y - last} m in 20 ms`);
+    last = y;
+  }
 });
 
 test("a pilot who begins again elsewhere is there at once", () => {
