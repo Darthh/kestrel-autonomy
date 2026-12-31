@@ -30,10 +30,14 @@ constexpr int kHillSide = 37, kCloseSide = 11;  // places per side of the coarse
 constexpr std::size_t kTries = 10;              // places looked at closely,
 constexpr double kTriesApart = 60.0;           // m
 constexpr std::size_t kFewestAmongHills = 25;  // readings: with a dozen, almost any place behind some hill can be made to fit
-constexpr int kPosts = 401;                    // heights kept per side,
-constexpr int kMiddlePost = (kPosts - 1) / 2;
-constexpr double kPostStep = 12.5;             // m apart: any wider, and the tops of small hills are missed;
-constexpr double kPostError = 3.0;             // m, how far that alone puts a place off
+struct Posts {
+  int side;      // heights kept per side,
+  double step;   // m apart: any wider, and the tops of small hills are missed;
+  double error;  // m, how far that alone puts a place off
+};
+constexpr Posts kCountry{401, 12.5, 3.0};
+constexpr Posts kTown{601, 5.0, 10.0};  // walls are steeper than hills: posts 12.5 m apart put a jammer up to 500 m off beside them
+const Posts& postsOn(bool town) { return town ? kTown : kCountry; }
 constexpr int kFresh = 4;                      // new readings that a look needs
 constexpr double kSure = 100.0, kUnsure = 200.0;  // m, 1-sigma at which a place is named, and given up again
 
@@ -191,7 +195,7 @@ void JammerFinder::look(double t, const Terrain& map) {
     // The drones' own errors of place are much the same from one reading to the next, and no number of them averages those out.
     double own = 0.0;
     for (const JamReading& r : readings_) own += r.place_sigma / static_cast<double>(readings_.size());
-    const double sigma = std::hypot(now->sigma(), own, hilly_ ? kPostError : 0.0);
+    const double sigma = std::hypot(now->sigma(), own, hilly_ ? postsOn(town_).error : 0.0);
     // A wrong place that happens to explain everything so far seldom explains what comes next. So two looks in a row have to be
     // sure, and to agree.
     const std::optional<FoundJammer> before = std::exchange(last_, FoundJammer{t, now->at, sigma, now->radius});
@@ -268,35 +272,70 @@ std::optional<JammerFinder::Guess> JammerFinder::lookAmongHills(const Guess& ope
 
 // The heights on the map round the drones, at posts close enough for its hills: the terrain itself would take far longer to ask.
 void JammerFinder::survey(const Vec2& middle, const Terrain& map) {
+  town_ = map.buildings() != nullptr;
+  const Posts& posts = postsOn(town_);
+  const int side = posts.side, half = side / 2;
   posts_middle_ = middle;
   posts_sigma_ = map.unsure();
-  posts_.assign(static_cast<std::size_t>(kPosts) * kPosts, 0.0F);
+  posts_.assign(static_cast<std::size_t>(side) * static_cast<std::size_t>(side), 0.0F);
   float low = std::numeric_limits<float>::infinity(), high = -low;
-  for (int i = 0; i < kPosts; ++i) {
-    for (int j = 0; j < kPosts; ++j) {
-      const Vec2 p = middle + kPostStep * Vec2(i - kMiddlePost, j - kMiddlePost);
-      float& h = posts_[static_cast<std::size_t>(i) * kPosts + static_cast<std::size_t>(j)];
-      h = static_cast<float>(map.height(p.x(), p.y()));
+  for (int i = 0; i < side; ++i) {
+    for (int j = 0; j < side; ++j) {
+      const Vec2 p = middle + posts.step * Vec2(i - half, j - half);
+      float& h = posts_[static_cast<std::size_t>(i) * static_cast<std::size_t>(side) + static_cast<std::size_t>(j)];
+      h = static_cast<float>(map.surface(p.x(), p.y()));
       low = std::min(low, h);
       high = std::max(high, h);
     }
   }
   hilly_ = high - low > 5.0F;
+  lowest_.clear();
+  highest_.clear();
+  if (!town_) return;
+  lowest_ = highest_ = posts_;
+  for (int i = 0; i < side * side; ++i) {
+    for (const int by : {-side - 1, -side, -side + 1, -1, 1, side - 1, side, side + 1}) {
+      if (i + by < 0 || i + by >= side * side) continue;
+      const auto at = static_cast<std::size_t>(i);
+      const float next = posts_[static_cast<std::size_t>(i + by)];
+      lowest_[at] = std::min(lowest_[at], next);
+      highest_[at] = std::max(highest_[at], next);
+    }
+  }
 }
 
 double JammerFinder::ground(const Vec2& at) const {
-  const auto along = [](double x) { return std::clamp(x / kPostStep + kMiddlePost, 0.0, kPosts - 1.001); };
+  const Posts& posts = postsOn(town_);
+  const int half = posts.side / 2;
+  const auto side = static_cast<std::size_t>(posts.side);
+  const auto along = [&](double x) { return std::clamp(x / posts.step + half, 0.0, posts.side - 1.001); };
   const double x = along(at.x() - posts_middle_.x()), y = along(at.y() - posts_middle_.y());
   const auto i = static_cast<std::size_t>(x), j = static_cast<std::size_t>(y);
   const double fx = x - static_cast<double>(i), fy = y - static_cast<double>(j);
-  const float* p = &posts_[i * kPosts + j];
-  return (1.0 - fx) * ((1.0 - fy) * p[0] + fy * p[1]) + fx * ((1.0 - fy) * p[kPosts] + fy * p[kPosts + 1]);
+  const float* p = &posts_[i * side + j];
+  return (1.0 - fx) * ((1.0 - fy) * p[0] + fy * p[1]) + fx * ((1.0 - fy) * p[side] + fy * p[side + 1]);
 }
 
 // diffractionLossDb() on those posts, and its 1-sigma from what the map has wrong.
 std::pair<double, double> JammerFinder::lossOver(const Vec3& from, const Vec3& to) const {
   const double d = (to - from).norm();
-  const int n = static_cast<int>(std::ceil(d / kPostStep));
+  const Posts& posts = postsOn(town_);
+  const int n = static_cast<int>(std::ceil(d / posts.step));
+  if (town_) {
+    // Past the corner of a building, a few metres decide between nothing and a whole wall. So it reckons with both.
+    double low = -1e9, high = -1e9;
+    const auto along = [&](double x) { return std::clamp(static_cast<int>(std::lround(x / posts.step)) + (posts.side - 1) / 2, 0, posts.side - 1); };
+    for (int k = 1; k < n; ++k) {
+      const double share = static_cast<double>(k) / n;
+      const Vec3 q = from + share * (to - from);
+      const double scale = std::sqrt(2.0 / (kLight / kL1 * share * (1.0 - share) * d));
+      const auto at = static_cast<std::size_t>(along(q.x() - posts_middle_.x()) * posts.side + along(q.y() - posts_middle_.y()));
+      low = std::max(low, (lowest_[at] - posts_sigma_ + q.z()) * scale);
+      high = std::max(high, (highest_[at] + posts_sigma_ + q.z()) * scale);
+    }
+    const double least = knifeEdgeLossDb(low), most = knifeEdgeLossDb(high);
+    return {0.5 * (least + most), 0.5 * (most - least)};
+  }
   double v = -1e9, per_metre = 0.0;
   for (int k = 1; k < n; ++k) {
     const double share = static_cast<double>(k) / n;

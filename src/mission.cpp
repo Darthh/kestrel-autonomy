@@ -626,7 +626,8 @@ bt::Status Mission::followTrajectory(bool entering) {
     survey_done_ = true;
     return bt::Status::Success;
   }
-  if (entering || traj_.empty() || traj_first_ > next_wp_) {
+  // Left for a while, round a jammer or steered by hand, the vehicle is no longer where the old trajectory has it.
+  if (entering || traj_.empty() || traj_first_ > next_wp_ || in_.t - traj_last_ > 0.5) {
     std::vector<Vec3> points{in_.nav.p};
     points.insert(points.end(), waypoints_.begin() + static_cast<std::ptrdiff_t>(next_wp_), waypoints_.end());
     traj_ = MinSnapTrajectory(points, in_.nav.v, s_.cruise_speed, 0.75 * kMaxAccelH);  // the rest is for feedback

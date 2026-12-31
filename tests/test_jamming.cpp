@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "kestrel/buildings.hpp"
 #include "kestrel/config.hpp"
 #include "kestrel/jamming.hpp"
 #include "kestrel/rng.hpp"
@@ -144,6 +146,28 @@ TEST(Jamming, TheFixGetsRoughBeforeItIsGone) {
   EXPECT_GT(worst_db, 25.0);
 }
 
+TEST(Jamming, RoughensTheSpeedThatGpsMeasuresToo) {
+  // Round a jammer at 320 m without a camera, so the speed comes from GPS.
+  const std::string text =
+      "duration = 200\naltitude = 50\nwaypoints = 480 0 50, 800 320 50, 1120 0 50\nhome = 0 0\nfence_radius = 3000\nmission_end = land\n"
+      "gnss_pseudorange = 1\ngps_jammers = 800 0 250\new_routing = 0\ngps_velocity = 1\nvo_outages = 5-1000\n";
+  AgentSim agent(scenario(text + "gnss_jamming = 1\n"), 3);
+  double near = 0.0, far = 0.0;
+  int n = 0, m = 0;
+  while (agent.step() && agent.time() < 190.0) {
+    const double d = (agent.truth().p.head<2>() - Vec2(800.0, 0.0)).norm();
+    const double e = (agent.navigation().state().v - agent.truth().v).head<2>().squaredNorm();
+    if (d < 380.0) near += e, ++n;
+    if (d > 550.0 && agent.time() > 20.0) far += e, ++m;
+  }
+  ASSERT_GT(std::min(n, m), 1000);
+  near = std::sqrt(near / n);
+  far = std::sqrt(far / m);
+  std::printf("speed off by %.3f m/s near the jammer, %.3f m/s far from it\n", near, far);
+  EXPECT_LT(far, 0.08);
+  EXPECT_GT(near, 0.1);  // 0.065 with a perfect receiver, which only the turns there account for
+}
+
 TEST(Jamming, ChangesNothingUnlessAskedTo) {
   const std::string text = "duration = 60\ngnss_pseudorange = 1\n";
   AgentSim plain(scenario(text), 4), quiet(scenario(text + "gnss_jamming = 1\n"), 4);
@@ -239,6 +263,44 @@ TEST(JammerFinder, ReckonsWithHillsThatMuffleTheJammer) {
   std::printf("among hills %.0f m off (rms), said %.0f m along the worst direction\n", std::sqrt(squares), spread);
   EXPECT_LT(std::sqrt(squares), 25.0);
   EXPECT_LT(std::sqrt(squares), 2.0 * spread);
+}
+
+TEST(JammerFinder, ReckonsWithBuildingsToo) {
+  // Blocks 38 m high on one side. A drone that knows of none puts the jammer over 100 m off.
+  std::vector<Building> blocks;
+  for (int n = 0; n < 5; ++n) {
+    for (int e = 0; e < 7; ++e) {
+      const double x = -20.0 + 80.0 * n, y = 80.0 * e;
+      blocks.push_back({{Vec2(x, y), Vec2(x + 40, y), Vec2(x + 40, y + 40), Vec2(x, y + 40)}, 0.0, 38.0});
+    }
+  }
+  Terrain town;
+  town.setBuildings(std::make_shared<const Buildings>(std::move(blocks)));
+  Zone z;
+  z.center = kThere;
+  z.radius = 250.0;
+  double squares = 0.0;
+  constexpr int kTries = 3;
+  for (int k = 0; k < kTries; ++k) {
+    Rng rng(500 + static_cast<std::uint64_t>(k));
+    JammerFinder finder;
+    for (int lane = 0; lane < 7; ++lane) {
+      for (int i = 0; i <= 18; ++i) {
+        JamReading r;
+        r.at = Vec3(50.0 * i, 110.0 * lane, -50.0);
+        r.place_sigma = 3.0;
+        r.level = 10.0 * std::log10(jammingAt(r.at, {z}, 0.0, town)) + rng.normal(kJamFade);
+        finder.hear(r);
+      }
+      if (lane > 3) finder.look(lane, town);
+    }
+    ASSERT_TRUE(finder.found());
+    const double off = (finder.found()->at - kThere).norm();
+    EXPECT_LT(off, 3.0 * finder.found()->sigma);
+    squares += off * off / kTries;
+  }
+  std::printf("beside a town %.0f m off (rms)\n", std::sqrt(squares));
+  EXPECT_LT(std::sqrt(squares), 25.0);
 }
 
 TEST(JammerFinder, DoesNotForgetWhatItHeardNearby) {

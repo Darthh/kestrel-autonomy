@@ -97,6 +97,7 @@ AdsbTraffic AdsbTraffic::read(std::istream& csv, const GeoOrigin& origin) {
       const double speed = std::stod(cells[cv]), heading = std::stod(cells[chd]) * kDeg;
       const double climb = cells[cvr].empty() ? 0.0 : std::stod(cells[cvr]);
       s.v = Vec3(speed * std::cos(heading), speed * std::sin(heading), -climb);
+      if (!std::isfinite(s.t) || !s.p.allFinite() || !s.v.allFinite()) throw std::invalid_argument("not finite");  // stod reads "nan"
     } catch (const std::logic_error&) {
       throw std::runtime_error("ADS-B traffic: row " + std::to_string(row) + " has a non-number");
     }

@@ -58,8 +58,8 @@ struct FoundJammer {
 // strong one far off. So it tries every place on a grid, asks of each how well some power would explain all readings, and
 // only names a place once the others are ruled out and two looks in a row agree. Several drones, or one that turns, get there.
 //
-// It takes one jammer that stands still on the ground. Hills between them muffle it, which the drone reckons with as its own
-// map has them.
+// It takes one jammer that stands still on the ground. Hills and buildings between them muffle it, which the drone reckons with
+// as its own map has them.
 class JammerFinder {
  public:
   void hear(const JamReading& reading);
@@ -91,8 +91,9 @@ class JammerFinder {
   std::vector<JamReading> readings_;
   std::optional<FoundJammer> found_, last_;  // last_: what the latest look said, named or not
   int fresh_ = 0;  // readings since then
-  bool hilly_ = false;
+  bool hilly_ = false, town_ = false;  // town_: the map has buildings, which are hills with walls
   std::vector<float> posts_;  // m, heights on the map round posts_middle_
+  std::vector<float> lowest_, highest_;  // in a town, of each post and those next to it
   Vec2 posts_middle_ = Vec2::Zero();
   double posts_sigma_ = 0.0;  // m, how far off the map may be
 };

@@ -640,7 +640,7 @@ By default GPS is perfect up to the edge of a jammer's circle and gone inside. W
 
 - **The jammer** is as strong as it takes for a receiver at the edge of its circle, with nothing between, to lose a satellite 45° up. Its signal falls with the square of the distance, and the worst hill or building in the way costs a knife-edge loss. How the antenna happens to look at it adds 2 dB (1σ), which changes every 30 m of flight.
 - **Each satellite** stands 40 to 46 dB-Hz over the noise, the higher the better. The receiver loses one below 28 dB-Hz and finds it again above 33. So the low ones go first, about one and a half times as far out as the circle.
-- **The ranges** get as rough as those of a textbook receiver: 1.5 m at 44 dB-Hz, 10 m at 28. The receiver measures this, so the filter is told.
+- **The ranges** get as rough as those of a textbook receiver: 1.5 m at 44 dB-Hz, 10 m at 28. The speed that `gps_velocity = 1` reads gets rough in the same way. The receiver measures this, so the filter is told.
 - **The drone notices** long before GPS is gone: `gps_jamming` in the events, when the noise is 3 dB over the usual.
 
 | [`jammer_fades`](../scenarios/jammer_fades.cfg), 30 flights each | Circle | By strength |
@@ -654,7 +654,7 @@ Hills help. On a survey of the same place flown 25 m over the ground, a drone wa
 
 ### Finding the jammer
 
-With `gps_jammers_known = 0` nobody tells the drones where the jammers are. Each notes every 50 m how loud it hears the jamming, tells the others by radio, and works out for itself where it comes from. Loudness has no direction, and the power is not known either: along a straight line a jammer to the left sounds like one to the right. So a drone tries every place on a grid, asks of each how well some power would explain all that was heard, and names a place only when the others are ruled out (to within 100 m, 1σ) and its next look agrees. Hills muffle the jammer on some of the ways, and the drone reckons with those on its own map. Routes then go round the place as round a known jammer. `jammer_found` is in the events, and the place in `summary.json` or `swarm.json`.
+With `gps_jammers_known = 0` nobody tells the drones where the jammers are. Each notes every 50 m how loud it hears the jamming, tells the others by radio, and works out for itself where it comes from. Loudness has no direction, and the power is not known either: along a straight line a jammer to the left sounds like one to the right. So a drone tries every place on a grid, asks of each how well some power would explain all that was heard, and names a place only when the others are ruled out (to within 100 m, 1σ) and its next look agrees. Hills and buildings muffle the jammer on some of the ways, and the drone reckons with those on its own map. Routes then go round the place as round a known jammer. `jammer_found` is in the events, and the place in `summary.json` or `swarm.json`.
 
 | One jammer in a survey of 800 by 900 m, 12 flights each | Place named after | Off in the end, rms | Honest all the way |
 | --- | --- | --- | --- |
@@ -666,6 +666,8 @@ With `gps_jammers_known = 0` nobody tells the drones where the jammers are. Each
 | The same, with an elevation map as wrong as a real one | 96 s | 10 m | 83 % |
 
 "Honest" is the share of all looks over the whole flight in which the jammer was within three times the stated sigma of the named place. Among hills the finder was then flown once over 30 flights with other seeds and five other places that played no part in making it: 1,942 of 1,945 looks were honest, and in the end every drone was within 5 m.
+
+Walls are steeper than hills: past a corner, a few metres decide between hearing the jammer and not. So in a town the finder keeps the heights every 5 m, not every 12.5 m, and reckons with both sides of a wall that it hears past. Over 32 made-up towns that played no part in making it, 98 % of 435 looks were honest, and in the end the place was 9 m off (rms, 21 m at worst). A drone that knows of no buildings puts the jammer some 140 m off there.
 
 Three mistakes were found on the way, and each has a test now:
 
@@ -1349,7 +1351,7 @@ ros2 launch kestrel_ros kestrel_sensors.launch.py scenario:=$PWD/scenarios/dark_
 | --- | --- |
 | `/kestrel/imu` | `sensor_msgs/Imu` |
 | `/kestrel/camera/image_raw`, `/kestrel/camera/camera_info` | `sensor_msgs/Image` (`mono8`), `sensor_msgs/CameraInfo` (`plumb_bob`) |
-| `/kestrel/lidar/points` | `sensor_msgs/PointCloud2`: `x`, `y`, `z`, `time` (s, counted back from the stamp) and `ring`; no intensity |
+| `/kestrel/lidar/points` | `sensor_msgs/PointCloud2`: `x`, `y`, `z`, `time` (s after the stamp, which is that of the turn's first echo) and `ring`; no intensity |
 | `/tf_static` | Where `camera_optical` and `lidar_frd` sit in `base_link_frd` |
 | `/kestrel/truth`, `/kestrel/odometry` | `nav_msgs/Odometry`: the true path, and Kestrel's own estimate to compare with |
 | `/kestrel/outcome` | `std_msgs/String`, once, at the end |
@@ -1415,7 +1417,7 @@ The motor mapping follows PX4's quad X (the `none_iris` airframe): output 0 fron
 
 - **Telemetry.** HEARTBEAT (generic autopilot; armed and auto flags) and SYS_STATUS (sensor health from Kestrel's fault monitors, battery %) at 1 Hz, ATTITUDE and GLOBAL_POSITION_INT at 10 Hz. Position, velocity and attitude are the navigation estimate, as a real autopilot reports, not the truth.
 - **Missions.** Upload (MISSION_COUNT, then MISSION_REQUEST_INT for each MISSION_ITEM_INT, repeated or skipped items asked for again, then MISSION_ACK), download and clear, for the flight plan and the geofence; the rally list is always empty. Items: NAV_TAKEOFF (sets the climb height), NAV_WAYPOINT, NAV_LAND (flies to its position, if it has one, at the last height and lands there) and NAV_RETURN_TO_LAUNCH, in a global frame with heights above home, or above the terrain for a [terrain-following](#following-the-ground) mission. Anything else is refused with MAV_MISSION_UNSUPPORTED, a sea-level frame with UNSUPPORTED_FRAME, and a misordered plan with INVALID.
-- **Commands.** COMMAND_LONG arm and disarm (never in the air), NAV_TAKEOFF (param7 is the altitude above sea level; climbs over the pad and holds), MISSION_START (from the pad, or in the air while taking off, holding or flying the plan), NAV_RETURN_TO_LAUNCH and NAV_LAND, each answered with a COMMAND_ACK. A command sent again because its answer was lost (`confirmation` above 0) gets the same answer and is not done twice. Anything else is UNSUPPORTED.
+- **Commands.** COMMAND_LONG arm and disarm (never in the air), NAV_TAKEOFF (param7 is the altitude above sea level; climbs over the pad and holds), DO_CHANGE_SPEED (the speed over the ground only), MISSION_START (from the pad, or in the air while taking off, holding or flying the plan), NAV_RETURN_TO_LAUNCH and NAV_LAND (where it is: one that names another place is UNSUPPORTED), each answered with a COMMAND_ACK. Heights above home are above the pad, also where `home` lies on a hill. A command sent again because its answer was lost (`confirmation` above 0) gets the same answer and is not done twice. Anything else is UNSUPPORTED.
 - **Geofence.** Polygons and circles to stay inside or out of become `fence_areas`, in the air too. An upload is accepted only once it is enforced, and adds to the scenario's own areas. Routes go round them and the safety monitor stops short of them. `GF_RADIUS` is the separate limit on distance from home, where the drone turns back.
 - **Live control.** While the drone flies its mission leg or holds, a companion computer can steer it with SET_POSITION_TARGET_LOCAL_NED or _GLOBAL_INT: a position (routed round buildings and zones), a velocity, or both; yaw and acceleration are ignored. As with PX4, setpoints must already be arriving when DO_SET_MODE asks for offboard mode, and must keep coming at least once a second. If they stop, the drone holds where it is. DO_REPOSITION flies to a place and stays; a place outside the fence is refused. DO_CHANGE_SPEED sets the speed. The battery, fence and fault rules stay in force throughout, and take over from live control. So does the link rule, on the scenario's simulated link: a ground station that goes quiet is not noticed. Rotorcraft only.
 - **Modes.** HEARTBEAT's `custom_mode` and DO_SET_MODE use PX4's mode numbers: offboard, and auto takeoff, hold, mission, return and land. The autopilot type is still reported as generic, because this is not PX4.
