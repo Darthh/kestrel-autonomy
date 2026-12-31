@@ -360,10 +360,11 @@ void runAutopilot(const Options& o) {
   there.survey = {};  // its own may be one that the simulator refuses
   there.waypoints = {Vec3(s0.home[0], s0.home[1], -s0.altitude)};
   Vec3 pad(s0.home[0], s0.home[1], 0.0);
+  std::string no_ground;  // why, as without the decoded atlas: the link stays up, and every start is refused
   try {
     pad.z() = AgentSim(there, o.seed).truth().p.z();
-  } catch (const std::exception& e) {  // as without the decoded atlas: every start will be refused
-    std::cout << "kestrel_mavlink: no ground to fly over yet: " << e.what() << std::endl;
+  } catch (const std::exception& e) {
+    no_ground = std::string(e.what()) + " (start this program again once it is there)";
   }
   const auto raised = [&](bool follow) { return follow ? 0.0 : -pad.z(); };  // what to add for the scenario
   const double lowest = s0.safety_monitor ? kLowestPlan : 0.0;
@@ -534,6 +535,7 @@ void runAutopilot(const Options& o) {
           plan.waypoints.emplace_back(pad.x(), pad.y(), plan.takeoff > 0.0 ? -plan.takeoff : raised(s0.terrain_follow) - Scenario::fromConfig(base).altitude);
         }
         try {  // the simulator refuses some plans too, once it has the ground
+          if (!no_ground.empty()) throw std::runtime_error(no_ground);
           Config cfg = base;
           const auto lines = scenarioLines(plan, c.command == mav::kMissionStart);
           for (const auto& line : lines) cfg.set(line);
