@@ -407,15 +407,17 @@ def test_takeoff_climbs_to_the_height_asked_for_or_refuses(frame, height, climbs
         assert abs(drone.position[2] - climbs_to) < 1.5
 
 
-def upload(drone, north, east, height, wait=0):
-    """A plan of one waypoint. Kestrel's answer."""
+def upload(drone, north, east, height, wait=0, climb=None):
+    """A plan of one waypoint, after a take-off to `climb` if there is one. Kestrel's answer."""
     kind = mavlink.MAV_MISSION_TYPE_MISSION
     lat = drone.base[0] + math.degrees(north / EARTH_RADIUS)
     lon = drone.base[1] + math.degrees(east / (EARTH_RADIUS * math.cos(math.radians(drone.base[0]))))
-    drone.link.mav.mission_count_send(drone.system, drone.component, 1, kind)
-    drone.wait("MISSION_REQUEST_INT")
-    drone.link.mav.mission_item_int_send(drone.system, drone.component, 0, mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, mavlink.MAV_CMD_NAV_WAYPOINT,
-                                         0, 1, wait, 0, 0, 0, round(lat * 1e7), round(lon * 1e7), height, kind)
+    items = [(mavlink.MAV_CMD_NAV_TAKEOFF, 0, climb)] * (climb is not None) + [(mavlink.MAV_CMD_NAV_WAYPOINT, wait, height)]
+    drone.link.mav.mission_count_send(drone.system, drone.component, len(items), kind)
+    for k, (command, seconds, up) in enumerate(items):
+        drone.wait("MISSION_REQUEST_INT", lambda m, k=k: m.seq == k)
+        drone.link.mav.mission_item_int_send(drone.system, drone.component, k, mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, command,
+                                             0, 1, seconds, 0, 0, 0, round(lat * 1e7), round(lon * 1e7), up, kind)
     return drone.wait("MISSION_ACK").type
 
 
@@ -470,7 +472,12 @@ def test_heights_are_above_the_pad_where_it_lies_on_a_hill():
         assert home.z < -10 and abs(home.altitude * 1e-3 - 488 + home.z) < 0.01
         assert abs(drone.wait("GLOBAL_POSITION_INT").relative_alt) < 500  # mm
         assert upload(drone, 60, 0, 6) == mavlink.MAV_MISSION_INVALID  # below the safety floor, though 23 m over the origin
+        assert upload(drone, 60, 0, 20, climb=6) == mavlink.MAV_MISSION_INVALID
+        with pytest.raises(Refused):
+            drone.set("MIS_ALTITUDE", 6)
         drone.set("MIS_ALTITUDE", 25)
+        with pytest.raises(Refused):
+            drone.takeoff(6)
         drone.takeoff(20)
         assert abs(drone.wait("GLOBAL_POSITION_INT").relative_alt * 1e-3 - 20) < 2
         drone.go(60, 0, 30)

@@ -755,6 +755,7 @@ cd ..
 | --- | --- | --- | --- |
 | Hills | everywhere up to 80° of latitude | about 30 m, finer in some countries | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles) |
 | The drone's map | everywhere | 10 m per pixel | [Sentinel-2 cloudless 2016](https://s2maps.eu) by EOX, CC BY 4.0 |
+| Water | everywhere up to 78° north; beyond, whatever lies at sea level | 30 m | [Global Surface Water](https://global-surface-water.appspot.com), source: EC JRC/Google |
 | What the camera sees | contiguous United States | 0.6 m per pixel | NAIP |
 | | elsewhere | as your picture has it | `--photo` and `--bounds` |
 
@@ -762,7 +763,7 @@ The camera's photo and the drone's map are different captures, as they would be 
 
 Flown there: 12 flights of 2.5 km through the valley of Zermatt, by laser and hills alone after losing GPS and camera, all came home, 6.2 m off (rms, 41 m at worst). So did 4 of 2 km over Yosemite Valley [on camera pictures](SLAM.md#flying-on-camera-frames), without GPS from take-off, 6.7 m off (13 m at worst).
 
-**Limits.** Only the sea counts as water, so the camera takes lakes and rivers for land. Trees and houses are flat, and cliffs are as steep as 30 m between two measurements allow. At a fixed height a drone flies into the mountains: use `terrain_follow = 1` or fly above them.
+**Limits.** Water is where it stood for most of 1984 to 2021. Rivers narrower than 30 m are land. Trees and houses are flat, and cliffs are as steep as 30 m between two measurements allow. At a fixed height a drone flies into the mountains: use `terrain_follow = 1` or fly above them.
 
 ## Radar altimeter and false echoes
 

@@ -85,6 +85,13 @@ def test_published_scores_are_what_the_scorer_gives():
 
 
 @pytest.mark.skipif(PUBLISHED is None, reason="nothing published")
+def test_a_flight_that_left_no_file_did_not_finish(monkeypatch):
+    monkeypatch.setattr(score, "survey", lambda run, mission: {"finished": True, "rms_m": run["off"]})
+    runs = [{"case": f"gps_loss-seed{k}", "simulator": "PX4-Gazebo", "off": float(k)} for k in (1, 2, 3)]
+    found = score.score(runs, flights.MISSION)["gps_loss"]["PX4-Gazebo"]
+    assert (found["finished"], found["flights"], found["rms_m"]) == (3, flights.MISSION["gps_loss"]["seeds"], 2.0)
+
+
 def test_the_pages_show_the_published_tables():
     for page, text in score.pages(PUBLISHED).items():
         assert page.read_text(encoding="utf-8") == text, f"run python benchmarks/score.py to bring {page.name} up to date"

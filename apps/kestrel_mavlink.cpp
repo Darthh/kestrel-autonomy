@@ -367,8 +367,12 @@ void runAutopilot(const Options& o) {
   auto scenarioLines = [&](const mav::FlightPlan& plan, bool mission) {
     const double up = raised(mission ? plan.terrain : s0.terrain_follow);
     std::string w;
+    const auto check = [&](double height) {
+      if (height < lowest) throw std::invalid_argument(fmt(height) + " m above home is too low: the safety monitor needs " + fmt(lowest));
+    };
+    if (plan.takeoff > 0.0) check(plan.takeoff);
     for (const Vec3& p : plan.waypoints) {
-      if (-p.z() < lowest) throw std::invalid_argument("a waypoint " + fmt(-p.z()) + " m above home, and the safety monitor allows none below " + fmt(lowest));
+      check(-p.z());
       w += (w.empty() ? "" : ", ") + fmt(p.x()) + ' ' + fmt(p.y()) + ' ' + fmt(up - p.z());
     }
     std::vector<std::string> lines = {"waypoints = " + w, "mission_end = " + plan.end, "duration = 14400"};
@@ -650,7 +654,8 @@ void runAutopilot(const Options& o) {
         } else if (auto set = mav::decode<mav::ParamSet>(*f); set && ours(set->target_system)) {
           for (std::size_t i = 0; i < kParamCount; ++i) {
             if (paramName(set->param_id) != kParams[i].name) continue;
-            if (std::isfinite(set->param_value)) apply(std::string(kParams[i].key) + " = " + fmt(set->param_value + above(i)));
+            const bool low = kParams[i].value == &Scenario::altitude && !(set->param_value > 0.0f && set->param_value >= lowest);
+            if (std::isfinite(set->param_value) && !low) apply(std::string(kParams[i].key) + " = " + fmt(set->param_value + above(i)));
             sendParam(i);  // the value now in use: the old one if this was refused
           }
         }
