@@ -16,8 +16,9 @@ type Messages = Anthropic.Beta.BetaMessageParam[];
 export const MODEL = "claude-sonnet-5-6";
 /** Questions a day, for a guest by address and for an account. */
 export const QUESTIONS = { guest: 5, account: 50 };
-/** Answers a day for everyone together, so that a flood of addresses cannot run up the bill. */
-const ALL = 3000;
+/** Answers a day for one address, whatever accounts are used there, and for everyone together, so that no flood runs up the bill. */
+const ADDRESS = 600,
+  ALL = 3000;
 /** The longest chat that a page sends, in characters. */
 const SIZE = 80_000;
 
@@ -75,11 +76,12 @@ async function answer(request: Request, env: Env, now: number) {
   if (typeof sim !== "string" || !Object.hasOwn(SIMS, sim) || !readable(messages)) throw new Refusal("That request could not be read.");
 
   // What a tool brought back belongs to a question that has been counted.
-  // shortcut: a forged tool result makes 5 questions up to 40 answers, which the second count ends; keep the chats in the database if that is abused.
+  // shortcut: a forged tool result makes 5 questions up to 40 answers, where the second count ends it; keep the chats in the database if that is abused.
   const { content } = messages.at(-1)!,
     goesOn = Array.isArray(content) && content.some((b) => b.type === "tool_result");
   const used = `You have used your ${most} questions for today. ${person ? "Come back tomorrow." : `Sign in for ${QUESTIONS.account} a day.`}`;
   await limit(env.DB, now, `${key}:answers`, most * STEPS, DAY, used);
+  await limit(env.DB, now, `ask:address:${visitor(request)}`, ADDRESS, DAY, "Too many questions came from here today. Try again tomorrow.");
   let left: number | undefined;
   if (!goesOn) left = await limit(env.DB, now, key, most, DAY, used);
 
@@ -99,8 +101,9 @@ async function answer(request: Request, env: Env, now: number) {
     });
     return json({ content: reply.content, stop: reply.stop_reason, left, most, member: !!person });
   } catch (error) {
-    // Nobody pays with a question for an answer that did not come.
-    if (!goesOn) await env.DB.prepare("UPDATE RateLimit SET count = MAX(0, count - 1) WHERE key = ?").bind(key).run();
+    // Nobody pays with a question for an answer that did not come, nor everyone for what Claude turned down.
+    const unspent = [...(goesOn ? [] : [key]), ...(error instanceof Anthropic.APIError && error.status ? ["ask:all"] : [])];
+    for (const name of unspent) await env.DB.prepare("UPDATE RateLimit SET count = MAX(0, count - 1) WHERE key = ?").bind(name).run();
     if (error instanceof Refusal) throw error;
     // Never the key or the chat: only what went wrong.
     console.error("Claude did not answer", error instanceof Anthropic.APIError ? `${error.status} ${error.type ?? ""} ${error.requestID ?? ""}` : (error as Error).name);
