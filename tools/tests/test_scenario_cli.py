@@ -95,8 +95,10 @@ def test_unchecked_run_discards_old_scores_and_optional_files(tmp_path):
     score = tmp_path / "score.json"
     checked = score.read_bytes()
     assert (tmp_path / "telemetry.klog").is_file()
+    truth = tmp_path / "truth.tum"  # as --sensors leaves it
+    truth.write_text("the path of the flight before", encoding="utf-8")
     assert run("kestrel_sim", "gps_vo_loss", tmp_path, "--seed", "2").returncode == 0
-    assert not score.exists() and not (tmp_path / "telemetry.klog").exists()
+    assert not score.exists() and not (tmp_path / "telemetry.klog").exists() and not truth.exists()
     assert note.read_text(encoding="utf-8") == "keep"
     score.write_bytes(checked)
     flight = runner.load_run(tmp_path)

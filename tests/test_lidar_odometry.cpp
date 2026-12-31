@@ -145,3 +145,12 @@ TEST(LidarOdometry, CarriesADroneThroughAnUnlitGarage) {
   s.lidar_odometry = false;
   EXPECT_NE(runScenario(s, 1).outcome, "completed");
 }
+
+TEST(LidarOdometry, DoesNotNeedASlowCamera) {
+  // What a turn says is half a turn old. A filter that remembers no longer than the camera is late would refuse all of it.
+  Scenario s = load("dark_garage");
+  s.sensors.vo_delay = 0.0;
+  const RunResult r = runScenario(s, 1);
+  EXPECT_EQ(r.outcome, "completed");
+  for (const Event& e : r.events) EXPECT_NE(e.kind, "lidar_isolated");
+}

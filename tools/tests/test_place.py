@@ -3,6 +3,7 @@ import io
 import json
 import math
 import re
+import urllib.error
 
 import numpy as np
 import pytest
@@ -18,6 +19,12 @@ LAT, LON = 46.0207, 7.7491
 def height(lat, lon):
     """A slope that rises to the north, waves, and a sea in the far west."""
     return np.where(lon < LON - 0.05, -3.0, 1600 + 8000 * (lat - LAT) + 60 * np.sin(400 * (lon - LON)))
+
+
+def water(lat, lon):
+    """The sea, a lake high up in the east, and a meadow to the south that is flooded now and then: red, green, blue, seen."""
+    always, rarely = (lon < LON - 0.05) | (lon > LON + 0.05), lat < LAT - 0.03
+    return np.stack([np.where(always, 3, 250), 0 * lat, np.where(always, 250, 5), np.where(always | rarely, 255, 0)], axis=-1)
 
 
 def shade(lat, lon):
@@ -40,11 +47,13 @@ def png(values):
 
 
 def world(address):
-    """What the two tile services would send."""
+    """What the three tile services would send."""
     z, a, b = map(int, re.findall(r"/(\d+)/(\d+)/(\d+)\.", address)[0])
-    x, y = (a, b) if "terrarium" in address else (b, a)
+    x, y = (b, a) if "s2cloudless" in address else (a, b)
     half, step = math.pi * place.EARTH, 2 * math.pi * place.EARTH / 2**z
     bounds = (-half + x * step, half - (y + 1) * step, -half + (x + 1) * step, half - y * step)
+    if "surface-water" in address:
+        return png(drawn(bounds, 256, water))
     if "terrarium" not in address:
         return png(drawn(bounds, 256, shade))
     coded = np.round((drawn(bounds, 256, height) + 32768) * 256).astype(np.int64)
@@ -77,7 +86,7 @@ def test_hills_and_map_lie_where_the_engine_looks_for_them(made):
     west, south, east, north = about["bounds3857"]
     hills = np.fromfile(made / "height.i16", "<i2").reshape(place.SAMPLES, place.SAMPLES) / 10
     picture = np.fromfile(made / "aerial.gray", np.uint8).reshape(place.MAP, place.MAP)
-    water = np.fromfile(made / "water.gray", np.uint8).reshape(place.MAP, place.MAP)
+    wet = np.fromfile(made / "water.gray", np.uint8).reshape(place.MAP, place.MAP)
     base = hills[place.SAMPLES // 2, place.SAMPLES // 2]
     for _, _, lat, lon in spots():
         x, y = place.mercator(lat, lon)
@@ -85,9 +94,21 @@ def test_hills_and_map_lie_where_the_engine_looks_for_them(made):
         found = hills[int(v * place.SAMPLES), int(u * place.SAMPLES)] - base
         assert found == pytest.approx(float(height(lat, lon) - height(LAT, LON)), abs=3)  # within a sample, 10 m
         assert int(picture[int(v * place.MAP), int(u * place.MAP)]) == pytest.approx(float(shade(lat, lon)), abs=6)
-    assert water[:, 0].min() == 255 and water[:, place.MAP // 2].max() == 0
-    assert about["launchM"] == pytest.approx(1600, abs=2) and len(about["sources"]) == 3
+    assert wet[:, 0].min() == wet[:, -1].min() == 255 and wet[:, place.MAP // 2].max() == 0
+    assert about["launchM"] == pytest.approx(1600, abs=2) and len(about["sources"]) == 4
     assert atlas.decode("place-test-valley") == made  # the runner takes it as it is
+
+
+def test_where_the_water_map_ends_the_sea_is_what_lies_at_its_level(tmp_path, monkeypatch):
+    def ends(address):
+        if "surface-water" in address:
+            raise urllib.error.HTTPError(address, 404, "Not Found", None, None)
+        return world(address)
+
+    monkeypatch.setattr(place, "ATLAS", tmp_path)
+    monkeypatch.setattr(place, "fetch", ends)
+    wet = np.fromfile(place.build("far-north", LAT, LON) / "water.gray", np.uint8).reshape(place.MAP, place.MAP)
+    assert wet[:, 0].min() == 255 and wet[:, place.MAP // 2].max() == wet[:, -1].max() == 0
 
 
 def test_the_camera_sees_the_photo_of_the_ground_below_it(made):

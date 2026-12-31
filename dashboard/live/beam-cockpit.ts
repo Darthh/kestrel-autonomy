@@ -176,6 +176,7 @@ export class Cockpit {
   /** Open the hangar, on the first course for someone who wants to race. */
   choose(race = !!this.course) {
     this.keys.clear();
+    this.hurry(1); // nobody steers meanwhile, and the next flight starts from here
     $<HTMLSelectElement>("course").value = race ? String(Math.max(0, this.courses.indexOf(this.course!))) : "";
     $<HTMLDialogElement>("hangar").showModal();
     this.pick = this.flight?.id ?? this.pick;
@@ -337,6 +338,7 @@ export class Cockpit {
   }
   leave() {
     this.sound.stop();
+    this.hurry(1);
     if (this.bombs) {
       this.bombs.mark = null;
       document.body.classList.remove("armed");

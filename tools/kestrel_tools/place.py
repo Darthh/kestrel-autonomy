@@ -9,10 +9,11 @@ ignores, and a scenario flies there with `map_source = atlas:place-NAME`. It rea
 
   Hills   everywhere, about 30 m from one measurement to the next: Terrain Tiles on AWS (SRTM, 3DEP, EU-DEM and others)
   Map     everywhere, 10 m per pixel: Sentinel-2 cloudless 2016 by EOX, what `map_nav` compares its pictures with
+  Water   sea, lakes and wide rivers, 30 m per pixel: where the Global Surface Water map of the EU's JRC saw it most of the time
   Photo   0.6 m per pixel, what the camera of `camera_flight` sees: NAIP in the contiguous United States, your own elsewhere.
           It has to reach 2 km from the launch point to every side; --bounds are its west, south, east and north edges.
 
-Only the sea counts as water: lakes and rivers are taken for land. Requires numpy and Pillow.
+Requires numpy and Pillow.
 """
 
 from __future__ import annotations
@@ -39,11 +40,13 @@ SAMPLES, MAP = 1025, 2048  # heights and map pixels per side
 PHOTO, PARTS = 6656, 4  # pixels of the camera's photo per side, fetched in 4 x 4 parts
 HILLS = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 SATELLITE = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg"
+WATER = "https://storage.googleapis.com/global-surface-water/tiles2021/occurrence/{z}/{x}/{y}.png"
 NAIP = ("https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage"
         "?bbox={},{},{},{}&bboxSR=3857&imageSR=3857&size={},{}&format=jpg&f=image")
 CREDITS = {
     "hills": "Terrain Tiles, https://registry.opendata.aws/terrain-tiles (sources: https://github.com/tilezen/joerd/blob/master/docs/attribution.md)",
     "map": "Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0",
+    "water": "Global Surface Water 1984-2021, https://global-surface-water.appspot.com (source: EC JRC/Google)",
     "naip": "USDA NAIP, from The National Map of the U.S. Geological Survey",
 }
 
@@ -91,6 +94,12 @@ def heights(data: bytes) -> np.ndarray:
     """Terrarium: metres in three bytes."""
     r, g, b = np.moveaxis(np.asarray(Image.open(io.BytesIO(data)).convert("RGB"), np.float32), -1, 0)
     return r * 256 + g + b / 256 - 32768
+
+
+def wet(data: bytes) -> np.ndarray:
+    """The water map runs from red, where water was seen now and then, to blue, where it always stood. It is clear where there was none."""
+    red, _, blue, seen = np.moveaxis(np.asarray(Image.open(io.BytesIO(data)).convert("RGBA")), -1, 0)
+    return np.uint8((seen > 0) & (blue > red)) * 255
 
 
 def grey(data: bytes) -> np.ndarray:
@@ -155,6 +164,13 @@ def build(name: str, lat: float, lon: float, photo: Path | None = None, edges=No
     relative = np.rint(10 * (ground - base))  # decimetres from the launch point: the highest mountains would not fit otherwise
     if np.abs(relative).max() > 32767:
         raise ValueError("the ground here rises or falls by more than 3,276 m within 5 km")
+    # Heights do not tell: some of the Netherlands lies below the sea, and some of the sea shows its floor.
+    try:
+        water, shore = mosaic(WATER, 13, bounds, wet)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        water, shore = np.uint8(whole <= 0) * 255, box  # the map ends at 78 degrees north
     picture, box = mosaic(SATELLITE, 14, bounds, grey)
     if photo:
         seen, credit = own_photo(photo, edges, view), str(photo.name)
@@ -165,8 +181,7 @@ def build(name: str, lat: float, lon: float, photo: Path | None = None, edges=No
     folder.mkdir(exist_ok=True)
     relative.astype("<i2").tofile(folder / "height.i16")
     (folder / "aerial.gray").write_bytes(cut(picture, box, MAP).tobytes())
-    sea = np.asarray(Image.fromarray(np.uint8(ground <= 0) * 255).resize((MAP, MAP), Image.Resampling.BILINEAR))
-    (folder / "water.gray").write_bytes(sea.tobytes())
+    (folder / "water.gray").write_bytes(np.asarray(Image.fromarray(water).resize((MAP, MAP), Image.Resampling.BILINEAR, box=shore)).tobytes())
     for file in ("camera.gray", "camera.json"):
         (folder / file).unlink(missing_ok=True)
     if seen is not None:
@@ -174,7 +189,7 @@ def build(name: str, lat: float, lon: float, photo: Path | None = None, edges=No
         (folder / "camera.json").write_text(json.dumps(camera_grid(lat, lon, view)))
     (folder / "site.json").write_text(json.dumps({
         "base": [lat, lon], "bounds3857": bounds, "samples": SAMPLES, "minM": math.floor(ground.min()), "maxM": math.ceil(ground.max()), "launchM": round(base, 1),
-        "sources": [CREDITS["hills"], CREDITS["map"], *([credit] if seen is not None else [])]}, indent=2) + "\n")
+        "sources": [CREDITS["hills"], CREDITS["map"], CREDITS["water"], *([credit] if seen is not None else [])]}, indent=2) + "\n")
     return folder
 
 

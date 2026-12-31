@@ -14,14 +14,9 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}  # a merge must not stop the check of the one before
 
 jobs:
-  matrix:
-    name: Build and test (${{ matrix.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Linux GCC, cc: gcc, cxx: g++ }
-          - { name: Linux Clang, cc: clang, cxx: clang++ }
+  # ci.yml does the same with GCC and more flights.
+  clang:
+    name: Build and test (Linux Clang)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -30,10 +25,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Configure
-        shell: bash
-        run: |
-          export CC=${{ matrix.cc }} CXX=${{ matrix.cxx }}
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        env: { CC: clang, CXX: clang++ }
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build --config Release --parallel 4
       - name: C++ tests

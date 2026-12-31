@@ -148,6 +148,9 @@ test("until codes can be emailed, a new address gets its account at once, and a 
   assert.equal((await stranger.ask("/api/auth/register", { email: "ada@example.com", password: "stolen-wings-1" })).status, 409);
   assert.equal(await stranger.who(), null);
   assert.equal((await stranger.ask("/api/auth/sign-in", { email: "ada@example.com", password: "stolen-wings-1" })).status, 401);
+  // A class behind one address gets in, and somebody who tries without end does not. Refused tries count.
+  for (let i = 3; i <= 50; i++) assert.equal((await s.ask("/api/auth/register", { email: `a${i}@b.co`, username: "ada_l", password: PASSWORD })).status, 409);
+  assert.equal((await s.ask("/api/auth/register", { email: "last@b.co", password: PASSWORD })).status, 429);
   // Once there are codes, one proves the address and sets the password.
   s.env.RESEND_API_KEY = "test";
   await s.join("ada@example.com", "new-wings-22");

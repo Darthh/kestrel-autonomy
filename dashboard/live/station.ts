@@ -390,6 +390,14 @@ const simulators = new Map([[pilot, "pilot.html"], [vbat, "vbat.html"], [beam, "
 const prepare = (simulator: HTMLIFrameElement) => {
   if (!simulator.hasAttribute("src")) simulator.src = simulators.get(simulator)!;
 };
+// KestrelBeam and Florida Sim take about 1 GB of graphics memory each, so only one of them stays. Out of the page and back
+// frees it, and leaves nothing for the Back button.
+const unload = (simulator: HTMLIFrameElement) => {
+  const { parentNode, nextSibling } = simulator;
+  simulator.remove();
+  simulator.removeAttribute("src");
+  parentNode!.insertBefore(simulator, nextSibling);
+};
 const inStation = () => batch.hidden && pilot.hidden && vbat.hidden && beam.hidden && florida.hidden && nav.hidden;
 const stationTitle = document.title;
 const batchRoute = /^#monte-carlo(?:\/([\w-]+(?:\/\d+)?))?\/?$/;
@@ -430,6 +438,8 @@ function syncWorkspace() {
   modal.close();
   const simulator = flying ? pilot : searching ? vbat : mapping ? beam : crossing ? florida : finding ? nav : null;
   if (simulator) {
+    if (simulator === beam) unload(florida);
+    if (simulator === florida) unload(beam);
     prepare(simulator);
     simulator.contentWindow!.focus();
     return;

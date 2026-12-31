@@ -81,10 +81,11 @@ def turns(recording):
 
 # --- the programs: each takes a recording and gives (time in s, 4 x 4 pose of the airframe in a frame of its own) ------
 
-def scan_matcher(odometry, recording):
+def scan_matcher(odometry, recording, at=1.0):
+    """`at`: the moment of a turn that the program gives its pose for, from 0 at its start to 1 at its end."""
     for ns, points, times in turns(recording):
         odometry.register_frame(points, (times - times.min()) / np.ptp(times))
-        yield ns * 1e-9, np.array(odometry.last_pose)
+        yield (ns - (1.0 - at) * np.ptp(times)) * 1e-9, np.array(odometry.last_pose)
 
 
 def kiss_icp(recording):
@@ -98,7 +99,7 @@ def genz_icp(recording):
     from genz_icp.config.parser import load_config
     from genz_icp.genz_icp import GenZICP
 
-    yield from scan_matcher(GenZICP(load_config(None)), recording)
+    yield from scan_matcher(GenZICP(load_config(None)), recording, at=0.5)  # mid_pose_timestamp in its Deskew.cpp
 
 
 def rko_lio(recording):
@@ -252,11 +253,11 @@ def collect(runs):
 def score(entry, program):
     """How far off a path is, m, at every whole second that it has, and on what share of them it has a place at all."""
     true = {row[0]: np.array(row[1:]) for row in entry["true"]}
-    path = [row for row in entry["paths"][program] if row[0] in true]
+    path = [row for row in entry["paths"].get(program, []) if row[0] in true]
     points = np.array([true[t] for t in sorted(true)])
     length = float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
-    out = {"tracked": len(path) / len(true), "length_m": length}
-    if path:
+    out = {"tracked": len(path) / len(true), "length_m": length, "rms_m": math.inf, "worst_m": math.inf, "end_m": math.inf}
+    if len(path) >= 0.5 * len(true):  # or it was lost
         off = np.array([np.linalg.norm(true[row[0]] - row[1:]) for row in path])
         out |= {"rms_m": float(np.sqrt((off**2).mean())), "worst_m": float(off.max()), "end_m": float(off[-1])}
     return out
@@ -272,14 +273,13 @@ def tables(results):
                  "| --- | --- | ---: | ---: | ---: | ---: |"]
         rows = []
         for program, about in PROGRAMS.items():
-            scores = [score(entry, program) for entry in flown if program in entry["paths"]]
-            known = [s for s in scores if "rms_m" in s]
+            if not any(program in entry["paths"] for entry in flown):
+                continue  # it did not run
+            scores = [score(entry, program) for entry in flown]  # a flight without a path was flown all the same
+            rms, end = ([s[key] for s in scores] for key in ("rms_m", "end_m"))
             uses = about["uses"].format({"lidar0": "lidar", "cam0": "camera"}[FLIGHTS[name]["sensor"]])
-            if known:
-                rows.append((float(np.median([s["rms_m"] for s in known])), f"| {about['label']} | {uses} | {np.median([s['rms_m'] for s in known]):.2f} | "
-                             f"{max(s['rms_m'] for s in known):.2f} | {np.median([s['end_m'] for s in known]):.2f} | {100 * np.mean([s['tracked'] for s in scores]):.0f} % |"))
-            elif scores:
-                rows.append((math.inf, f"| {about['label']} | {uses} | – | – | – | 0 % |"))
+            shown = " | ".join(f"{v:.2f}" if math.isfinite(v) else "–" for v in (np.median(rms), max(rms), np.median(end)))
+            rows.append((float(np.median(rms)), f"| {about['label']} | {uses} | {shown} | {100 * np.mean([s['tracked'] for s in scores]):.0f} % |"))
         length = np.median([score(entry, "kestrel")["length_m"] for entry in flown])
         out[name] = "\n".join([*lines, *(line for _, line in sorted(rows)), "", f"{len(flown)} flights of {length:.0f} m."])
     return out

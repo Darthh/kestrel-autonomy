@@ -65,7 +65,32 @@ def test_scores_by_hand():
     path = [[t, 4.0 * t, 3.0, -1.0] for t in range(1, 6)]  # 5 m off, and lost half way
     got = estimators.score({"true": true, "paths": {"x": path, "y": []}}, "x")
     assert got == {"tracked": 0.5, "length_m": 36.0, "rms_m": 5.0, "worst_m": 5.0, "end_m": 5.0}
-    assert estimators.score({"true": true, "paths": {"y": []}}, "y") == {"tracked": 0.0, "length_m": 36.0}
+    lost = {"length_m": 36.0, "rms_m": math.inf, "worst_m": math.inf, "end_m": math.inf}
+    assert estimators.score({"true": true, "paths": {"y": []}}, "y") == {"tracked": 0.0, **lost}
+    assert estimators.score({"true": true, "paths": {"x": path[:4]}}, "x") == {"tracked": 0.4, **lost}  # right, but only for a while
+
+
+def test_a_flight_without_a_result_counts_as_lost():
+    true = [[t, 4.0 * t, 0.0, -5.0] for t in range(1, 11)]
+    near, far = ([[t, 4.0 * t, off, -5.0] for t in range(1, 11)] for off in (1.0, 2.0))
+    paths = [{"kestrel": far, "kiss_icp": near, "genz_icp": near}] + [{"kestrel": far, "genz_icp": near}] * 2 + [{"kestrel": far, "kiss_icp": []}] * 2
+    table = estimators.tables([{"flight": "lidar_hall", "true": true, "paths": p} for p in paths])["lidar_hall"].splitlines()
+    assert [line.split(" | ")[2:] for line in table[2:5]] == [["1.00", "–", "1.00", "60 % |"], ["2.00", "2.00", "2.00", "100 % |"], ["–", "–", "–", "20 % |"]]
+    assert "GenZ" in table[2] and "KISS" in table[4] and len(table) == 7  # and no row for a program that did not run
+
+
+def test_a_pose_is_stamped_with_the_moment_it_is_for(monkeypatch):
+    class Odometry:
+        last_pose = np.eye(4)
+
+        def register_frame(self, points, times):
+            assert times.min() == 0 and times.max() == 1
+
+    turn = (400_000_000, np.zeros((3, 3)), np.array([200_000_000, 300_000_000, 400_000_000]))
+    monkeypatch.setattr(estimators, "turns", lambda recording: [turn])
+    for at, seconds in ((1.0, 0.4), (0.5, 0.3)):
+        (t, _), = estimators.scan_matcher(Odometry(), None, at)
+        assert t == pytest.approx(seconds)
 
 
 def test_seconds_in_which_a_program_was_lost_are_not_made_up():

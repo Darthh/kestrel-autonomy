@@ -355,14 +355,34 @@ void runAutopilot(const Options& o) {
   std::unique_ptr<AgentSim> sim;
   bool armed = false, over = false;
   const double rad = kPi / 180.0;
-  const Vec3 pad(s0.home[0], s0.home[1], 0.0);
+  // A ground station's heights are above the pad. The scenario's are above the map's origin, or above the ground with terrain_follow.
+  Scenario there = s0;
+  there.survey = {};  // its own may be one that the simulator refuses
+  there.waypoints = {Vec3(s0.home[0], s0.home[1], -s0.altitude)};
+  Vec3 pad(s0.home[0], s0.home[1], 0.0);
+  std::string no_ground;  // why, as without the decoded atlas: the link stays up, and every start is refused
+  try {
+    pad.z() = AgentSim(there, o.seed).truth().p.z();
+  } catch (const std::exception& e) {
+    no_ground = std::string(e.what()) + " (start this program again once it is there)";
+  }
+  const auto raised = [&](bool follow) { return follow ? 0.0 : -pad.z(); };  // what to add for the scenario
+  const double lowest = s0.safety_monitor ? kLowestPlan : 0.0;
 
   // A flight plan through the scenario parser, so its checks apply, as the lines that replay it.
   auto scenarioLines = [&](const mav::FlightPlan& plan, bool mission) {
+    const double up = raised(mission ? plan.terrain : s0.terrain_follow);
     std::string w;
-    for (const Vec3& p : plan.waypoints) w += (w.empty() ? "" : ", ") + fmt(p.x()) + ' ' + fmt(p.y()) + ' ' + fmt(-p.z());
+    const auto check = [&](double height) {
+      if (height < lowest) throw std::invalid_argument(fmt(height) + " m above home is too low: the safety monitor needs " + fmt(lowest));
+    };
+    if (plan.takeoff > 0.0) check(plan.takeoff);
+    for (const Vec3& p : plan.waypoints) {
+      check(-p.z());
+      w += (w.empty() ? "" : ", ") + fmt(p.x()) + ' ' + fmt(p.y()) + ' ' + fmt(up - p.z());
+    }
     std::vector<std::string> lines = {"waypoints = " + w, "mission_end = " + plan.end, "duration = 14400"};
-    if (plan.takeoff > 0.0) lines.push_back("altitude = " + fmt(plan.takeoff));
+    if (plan.takeoff > 0.0) lines.push_back("altitude = " + fmt(up + plan.takeoff));
     if (mission) lines.push_back(std::string("terrain_follow = ") + (plan.terrain ? "1" : "0"));  // as its heights say
     return lines;
   };
@@ -412,7 +432,6 @@ void runAutopilot(const Options& o) {
     }
   };
   bool new_plan = false;  // uploaded since the last start
-  const double lowest = s0.safety_monitor ? kLowestPlan : 0.0;
   // Settings a ground station can read and change: scenario keys, checked as such.
   struct Param {
     const char* name;
@@ -425,9 +444,13 @@ void runAutopilot(const Options& o) {
                                       {"NAV_SIGMA_MAX", "nav_sigma_max", &Scenario::nav_sigma_max}};
   constexpr std::size_t kParamCount = std::size(kParams);
   auto paramName = [](const mav::ParamId& id) { return std::string(id.begin(), std::find(id.begin(), id.end(), '\0')); };
+  auto above = [&](std::size_t i) {  // MIS_ALTITUDE is above the pad too
+    const bool follow = flown.empty() ? s0.terrain_follow : std::find(flown.begin(), flown.end(), "terrain_follow = 1") != flown.end();
+    return kParams[i].value == &Scenario::altitude ? raised(follow) : 0.0;
+  };
   auto sendParam = [&](std::size_t i) {
     mav::ParamValue p;
-    p.param_value = static_cast<float>(Scenario::fromConfig(base).*kParams[i].value);
+    p.param_value = static_cast<float>(Scenario::fromConfig(base).*kParams[i].value - above(i));
     p.param_count = static_cast<std::uint16_t>(kParamCount);
     p.param_index = static_cast<std::uint16_t>(i);
     std::copy_n(kParams[i].name, std::char_traits<char>::length(kParams[i].name), p.param_id.begin());
@@ -452,7 +475,7 @@ void runAutopilot(const Options& o) {
     }
     if (s.to_position) s.position = p;
     if (moving) s.velocity = v;
-    if (!s.position.allFinite() || !s.velocity.allFinite() || s.position.norm() > 1e5 || (s.to_position && !(p.z() < -lowest))) return;
+    if (!s.position.allFinite() || !s.velocity.allFinite() || s.position.norm() > 1e5 || (s.to_position && !(p.z() < pad.z() - lowest))) return;
     setpoint = s;
     setpoint_t = sim ? sim->time() : -1e9;
     if (sim && !over && sim->mission().steered() && auto_mode == mav::kAutoReady) sim->mission().steer(s);
@@ -474,7 +497,7 @@ void runAutopilot(const Options& o) {
   };
   // What to take off a height in this frame to get one above home. Nothing for a frame that is not supported.
   auto homeIn = [&](std::uint8_t frame) -> std::optional<double> {
-    if (frame == 0 || frame == 5) return o.alt0;  // above sea level
+    if (frame == 0 || frame == 5) return o.alt0 - pad.z();  // above sea level
     if (frame == 3 || frame == 6) return 0.0;
     return std::nullopt;
   };
@@ -508,11 +531,14 @@ void runAutopilot(const Options& o) {
           plan.takeoff = c.param7 - *below;
           if (!(plan.takeoff > 0.0)) return mav::kDenied;
         }
-        if (plan.waypoints.empty()) plan.waypoints.push_back(pad - Vec3(0.0, 0.0, plan.takeoff > 0.0 ? plan.takeoff : Scenario::fromConfig(base).altitude));
-        Config cfg = base;
-        const auto lines = scenarioLines(plan, c.command == mav::kMissionStart);
-        for (const auto& line : lines) cfg.set(line);
+        if (plan.waypoints.empty()) {
+          plan.waypoints.emplace_back(pad.x(), pad.y(), plan.takeoff > 0.0 ? -plan.takeoff : raised(s0.terrain_follow) - Scenario::fromConfig(base).altitude);
+        }
         try {  // the simulator refuses some plans too, once it has the ground
+          if (!no_ground.empty()) throw std::runtime_error(no_ground);
+          Config cfg = base;
+          const auto lines = scenarioLines(plan, c.command == mav::kMissionStart);
+          for (const auto& line : lines) cfg.set(line);
           const Scenario s = Scenario::fromConfig(cfg);
           if (sim) {
             sim->updateScenario(s);
@@ -532,12 +558,14 @@ void runAutopilot(const Options& o) {
           return mav::kFailed;
         }
         std::cout << "kestrel_mavlink: launched; kestrel_sim replays this flight with these scenario lines:\n";
-        for (const auto& line : lines) std::cout << "  " << line << '\n';
+        for (const auto& line : flown) std::cout << "  " << line << '\n';
         std::cout << std::flush;
         return mav::kAccepted;
       }
       case mav::kNavReturnToLaunch:
       case mav::kNavLand:
+        // It lands where it is. 0 or no number names no other place, and nor does the 214.7 degrees that a COMMAND_INT sends for none.
+        if (c.command == mav::kNavLand && std::any_of(place.begin(), place.begin() + 2, [](double v) { return v != 0.0 && std::abs(v) <= 180.0; })) return mav::kUnsupported;
         if (!flying || (c.command == mav::kNavReturnToLaunch && sim->mission().landing())) return mav::kDenied;
         if (c.command == mav::kNavLand) sim->mission().commandLand();
         else sim->mission().commandReturn();
@@ -566,12 +594,13 @@ void runAutopilot(const Options& o) {
       case mav::kDoReposition: {
         const auto below = homeIn(frame);
         if (!below) return mav::kUnsupported;
-        const Vec3 to = toLocal(place[0], place[1], place[2] - *below);
-        if (!steerable || !to.allFinite() || !(to.norm() < 1e5) || !(to.z() < -lowest) || !sim->mission().allows(to)) return mav::kDenied;
+        const Vec3 to = toLocal(place[0], place[1], place[2] - *below - pad.z());
+        if (!steerable || !to.allFinite() || !(to.norm() < 1e5) || !(to.z() < pad.z() - lowest) || !sim->mission().allows(to)) return mav::kDenied;
         if (c.param1 > 0.0f && !apply("cruise_speed = " + fmt(c.param1))) return mav::kFailed;
         return hold(steerable, to);
       }
       case mav::kDoChangeSpeed:
+        if (c.param1 > 1.0f) return mav::kUnsupported;  // climbing or descending: only the speed over the ground can be set
         return c.param2 > 0.0f && apply("cruise_speed = " + fmt(c.param2)) ? mav::kAccepted : mav::kFailed;
       case mav::kRequestMessage:
         if (c.param1 != float(mav::AutopilotVersion::kId)) return mav::kUnsupported;
@@ -621,7 +650,7 @@ void runAutopilot(const Options& o) {
         if (auto s = mav::decode<mav::SetPositionTargetLocalNed>(*f); s && ours(s->target_system) && (s->coordinate_frame == 1 || s->coordinate_frame == 8)) {
           takeSetpoint(s->type_mask, Vec3(s->x, s->y, s->z), Vec3(s->vx, s->vy, s->vz), s->coordinate_frame == 8);
         } else if (auto g = mav::decode<mav::SetPositionTargetGlobalInt>(*f); g && ours(g->target_system) && (g->coordinate_frame == 5 || g->coordinate_frame == 6)) {
-          const double up = g->coordinate_frame == 5 ? g->alt - o.alt0 : g->alt;
+          const double up = g->coordinate_frame == 5 ? g->alt - o.alt0 : g->alt - pad.z();
           takeSetpoint(g->type_mask, toLocal(g->lat_int * 1e-7, g->lon_int * 1e-7, up), Vec3(g->vx, g->vy, g->vz), false);
         } else if (auto list = mav::decode<mav::ParamRequestList>(*f); list && ours(list->target_system)) {
           for (std::size_t i = 0; i < kParamCount; ++i) sendParam(i);
@@ -632,7 +661,8 @@ void runAutopilot(const Options& o) {
         } else if (auto set = mav::decode<mav::ParamSet>(*f); set && ours(set->target_system)) {
           for (std::size_t i = 0; i < kParamCount; ++i) {
             if (paramName(set->param_id) != kParams[i].name) continue;
-            if (std::isfinite(set->param_value)) apply(std::string(kParams[i].key) + " = " + fmt(set->param_value));
+            const bool low = kParams[i].value == &Scenario::altitude && !(set->param_value > 0.0f && set->param_value >= lowest);
+            if (std::isfinite(set->param_value) && !low) apply(std::string(kParams[i].key) + " = " + fmt(set->param_value + above(i)));
             sendParam(i);  // the value now in use: the old one if this was refused
           }
         }
@@ -703,8 +733,8 @@ void runAutopilot(const Options& o) {
         mav::HomePosition home;
         home.latitude = static_cast<std::int32_t>(std::lround((o.lat0 + pad.x() / kEarthRadius / rad) * 1e7));
         home.longitude = static_cast<std::int32_t>(std::lround((o.lon0 + pad.y() / (kEarthRadius * std::cos(o.lat0 * rad)) / rad) * 1e7));
-        home.altitude = static_cast<std::int32_t>(std::lround(o.alt0 * 1e3));
-        home.x = static_cast<float>(pad.x()), home.y = static_cast<float>(pad.y());
+        home.altitude = static_cast<std::int32_t>(std::lround((o.alt0 - pad.z()) * 1e3));
+        home.x = static_cast<float>(pad.x()), home.y = static_cast<float>(pad.y()), home.z = static_cast<float>(pad.z());
         send(mav::encode(home, seq++, kSysId, kCompId, sign));
       }
       mav::Attitude at;
@@ -719,7 +749,7 @@ void runAutopilot(const Options& o) {
       gp.lat = static_cast<std::int32_t>(std::lround((o.lat0 + x.p.x() / kEarthRadius / rad) * 1e7));
       gp.lon = static_cast<std::int32_t>(std::lround((o.lon0 + x.p.y() / (kEarthRadius * std::cos(o.lat0 * rad)) / rad) * 1e7));
       gp.alt = static_cast<std::int32_t>(std::lround((o.alt0 - x.p.z()) * 1e3));
-      gp.relative_alt = static_cast<std::int32_t>(std::lround(-x.p.z() * 1e3));
+      gp.relative_alt = static_cast<std::int32_t>(std::lround((pad.z() - x.p.z()) * 1e3));
       gp.vx = static_cast<std::int16_t>(std::lround(x.v.x() * 100)), gp.vy = static_cast<std::int16_t>(std::lround(x.v.y() * 100));
       gp.vz = static_cast<std::int16_t>(std::lround(x.v.z() * 100));
       gp.hdg = static_cast<std::uint16_t>(std::lround(std::fmod(yaw / rad + 360.0, 360.0) * 100)) % 36000;

@@ -139,9 +139,12 @@ class SensorsNode : public rclcpp::Node {
   }
 
   void points(double t, const std::vector<LidarReturn>& returns) {
+    const double first = returns.empty() ? 0.0 : returns.front().t;  // FAST-LIO and others take the stamp for the start of a turn
+    // The first turn of a flight is made in an instant, when the next one starts: that would be two with one stamp.
+    if (agent_.scenario().lidar_motion_comp && !returns.empty() && returns.back().t == first) return;
     using sensor_msgs::msg::PointField;
     PointCloud2 m;
-    m.header.stamp = stamp(t);
+    m.header.stamp = stamp(t + first);
     m.header.frame_id = kLidarFrame;
     m.is_dense = true;
     sensor_msgs::PointCloud2Modifier shape(m);
@@ -154,7 +157,7 @@ class SensorsNode : public rclcpp::Node {
       *x = static_cast<float>(r.p.x());
       *y = static_cast<float>(r.p.y());
       *z = static_cast<float>(r.p.z());
-      *time = static_cast<float>(r.t);
+      *time = static_cast<float>(r.t - first);
       *ring = static_cast<std::uint16_t>(r.ring);
       ++x, ++y, ++z, ++time, ++ring;
     }

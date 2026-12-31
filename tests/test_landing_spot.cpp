@@ -213,6 +213,18 @@ TEST(SafeLanding, LeavesABuildingThatOnlyItsLidarFound) {
   EXPECT_LT(r.final_position.x(), 330.0 - 8.0);
 }
 
+TEST(SafeLanding, DoesNotKnowBuildingsThatNobodySurveyed) {
+  // Low on battery among blocks that its lidar, with 15 m of reach, has not seen yet: it takes one of their roofs for open ground.
+  const std::string unknown = "onboard_map = 1\naltitude = 60\nlidar_range = 15\nbattery_start = 13.9\nbuildings_surveyed = ";
+  const RunResult known = fly("safe_landing_city", unknown + "1"), r = fly("safe_landing_city", unknown + "0");
+  ASSERT_NE(find(r, "divert"), nullptr);
+  ASSERT_NE(find(known, "divert"), nullptr);
+  EXPECT_NE(find(r, "divert")->detail, find(known, "divert")->detail);
+  if (const Event* seen = find(r, "obstacle_mapped")) {
+    EXPECT_LT(find(r, "divert")->t, seen->t);
+  }
+}
+
 TEST(SafeLanding, StaysOutOfNoFlyZones) {
   const RunResult r = fly("safe_landing_city", "no_fly_zones = 250 40 35");  // the park is closed
   ASSERT_NE(find(r, "emergency"), nullptr);

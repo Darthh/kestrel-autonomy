@@ -96,7 +96,8 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
     if (!write_log) discardOutput(out_dir / "telemetry.klog");
     if (!scenario.scene_vision && !scenario.wind.weather.enabled) discardOutput(out_dir / "environment.csv");
     if (!scenario.gnss_scene_visibility) discardOutput(out_dir / "gnss_visibility.csv");
-    if (!scenario.lidar_motion_comp) discardOutput(out_dir / "lidar_scan.csv");
+    if (!(scenario.lidar_motion_comp && scenario.onboard_map)) discardOutput(out_dir / "lidar_scan.csv");
+    if (!inputs.sensors) discardOutput(out_dir / "truth.tum");
     discardOutput(out_dir / "camera.csv");
   }
   if (fs::is_regular_file(out_dir / "summary.json") || fs::is_regular_file(out_dir / "swarm.json"))

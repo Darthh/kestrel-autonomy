@@ -73,9 +73,10 @@ class TestSensors(unittest.TestCase):
         self.assertEqual([f.name for f in cloud.fields], ["x", "y", "z", "time", "ring"])
         self.assertGreater(cloud.width, 100)
         at = {f.name: f.offset for f in cloud.fields}
-        back = [struct.unpack_from("<f", cloud.data, i * cloud.point_step + at["time"])[0] for i in range(cloud.width)]
-        self.assertTrue(all(-0.2001 < t <= 0.0 for t in back))
-        self.assertLess(min(back), -0.1)
+        after = [struct.unpack_from("<f", cloud.data, i * cloud.point_step + at["time"])[0] for i in range(cloud.width)]
+        self.assertEqual(after[0], 0.0)  # the stamp is that of the first echo
+        self.assertEqual(after, sorted(after))
+        self.assertTrue(0.1 < after[-1] < 0.2001)
 
         frames = {t.child_frame_id for m in got["/tf_static"] for t in m.transforms}
         self.assertEqual(frames, {"camera_optical", "lidar_frd"})

@@ -152,6 +152,21 @@ TEST(MinSnap, FliesASurveyWhoseRowsHaveNoLength) {
   EXPECT_EQ(sim.mission().nextWaypoint(), 6u);
 }
 
+TEST(MinSnap, PlansAfreshAfterItWasSteeredAway) {
+  Scenario s = legs(60.0, {90, 0, 0});
+  s.trajectory = "minsnap";
+  MissionInputs in;
+  Mission mission = underway(s, in);
+  mission.steer({true, Vec3(-80.0, -80.0, -s.altitude), Vec3::Zero(), true});
+  in.t = 5.0;
+  mission.tick(in);
+  in.nav.p = Vec3(-80.0, -80.0, -s.altitude);
+  mission.release();
+  in.t = 60.0;
+  mission.tick(in);
+  EXPECT_LT((mission.guidance().target - in.nav.p).norm(), 1.0);  // from here, not back to where it was left
+}
+
 TEST(MinSnap, FliesLegsRoundABuildingInstead) {
   Config config = Config::load(std::string(KESTREL_SCENARIO_DIR) + "/nominal.cfg");
   for (const char* line : {"trajectory = minsnap", "survey = 100 -60 240 60", "survey_spacing = 120", "altitude = 30",
