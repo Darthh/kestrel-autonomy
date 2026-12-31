@@ -2,7 +2,7 @@
 
 How well do other people's navigation programs find their way on Kestrel's flights without GPS? Each gets the same raw samples of the same flights, through the [feed](REFERENCE.md#your-own-navigation-program) that is open to any program, and one scorer measures them all.
 
-A [workflow](../.github/workflows/estimators.yml) runs them on GitHub on demand. The tables are from [run 52730955882](https://github.com/Darthh/kestrel-autonomy/actions/runs/52730955882) of 2026-12-30, and the paths behind them are in [estimators.json](results/estimators.json).
+A [workflow](../.github/workflows/estimators.yml) runs them on GitHub on demand. The tables are from [run 52893547216](https://github.com/Darthh/kestrel-autonomy/actions/runs/52893547216) of 2026-12-30, and the paths behind them are in [estimators.json](results/estimators.json).
 
 ## Lidar, in an unlit hall
 
@@ -12,14 +12,14 @@ A [workflow](../.github/workflows/estimators.yml) runs them on GitHub on demand.
 | Program | Finds its way by | Off the true path, median of flights (m) | Worst flight (m) | At the end, median (m) | Had a position |
 | --- | --- | ---: | ---: | ---: | ---: |
 | Kestrel | lidar, IMU, barometer, compass | 0.24 | 0.34 | 0.25 | 100 % |
-| [GenZ-ICP](https://github.com/cocel-postech/genz-icp) 0.3.2 | lidar | 1.06 | 11.76 | 2.27 | 100 % |
+| [GenZ-ICP](https://github.com/cocel-postech/genz-icp) 0.3.2 | lidar | 0.78 | 3.18 | 1.18 | 100 % |
 | [RKO-LIO](https://github.com/PRBonn/rko_lio) 0.4.3 | lidar, IMU | 1.90 | 2.51 | 0.60 | 99 % |
 | [KISS-ICP](https://github.com/PRBonn/kiss-icp) 1.3.0 | lidar | 4.84 | 6.54 | 1.42 | 100 % |
 
 5 flights of 289 m.
 <!-- /scoreboard:lidar_hall -->
 
-GenZ-ICP does not give the same answer twice: in three runs on the same recordings its worst flight was 3.7, 4.4 and 11.8 m off, and its median 1.06 m each time.
+GenZ-ICP does not give the same answer twice: in four runs on the same recordings its worst flight was 3 to 12 m off. The first three were scored 0.1 s late, which cost it about 0.3 m in the median: it gives its place for the middle of a turn, and was taken to give it for the end.
 
 ## Camera, over hills
 
@@ -30,14 +30,14 @@ GenZ-ICP does not give the same answer twice: in three runs on the same recordin
 | --- | --- | ---: | ---: | ---: | ---: |
 | Kestrel | camera, IMU, barometer, compass | 4.28 | 5.89 | 6.19 | 100 % |
 | [OpenVINS](https://github.com/rpng/open_vins) 2.7, told its speed at the start | camera, IMU | 25.03 | 37.23 | 37.09 | 100 % |
-| OpenVINS 2.7, starting by itself | camera, IMU | 337.50 | 200212.15 | 355.15 | 100 % |
+| OpenVINS 2.7, starting by itself | camera, IMU | 332.72 | 200212.15 | 349.39 | 100 % |
 
 5 flights of 3898 m.
 <!-- /scoreboard:camera_hills -->
 
 One camera and an IMU cannot measure how far away the ground is, only guess it from how the drone speeds up. Kestrel looks that up: it has a barometer and an elevation map, and OpenVINS has neither. How much of its lead comes from that has not been measured.
 
-Left to find its speed by itself, OpenVINS came through one flight as well as when it was told (17 m off), and through two worse (77 and 338 m). In the other two it began in the slow climb after take-off, got its speed wrong and never recovered.
+Left to find its speed by itself, OpenVINS came through one flight as well as when it was told (17 m off), and through two worse (77 and 333 m). In the other two it began in the slow climb after take-off, got its speed wrong and never recovered.
 
 ## The rules
 
