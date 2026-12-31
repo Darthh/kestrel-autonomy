@@ -239,7 +239,7 @@ The same program scores each simulator on the same flights. Kestrel Autonomy mod
 ├── scenarios/          # Scenario files, each with its own expectations
 ├── tools/kestrel_tools/ # Runner, dashboard, fault combinations, investigator, real-data replay, traceability
 ├── dashboard/live/     # Kestrel Command, the browser ground station
-├── worker/             # Accounts of the live site (docs/ACCOUNTS.md), and the servers people share in KestrelBeam
+├── worker/             # Accounts of the live site (docs/ACCOUNTS.md), the servers people share in KestrelBeam, and Kestrel, the assistant (docs/ASSISTANT.md)
 ├── ros2/kestrel_ros/   # ROS 2 nodes, PX4 bridge, launch test
 ├── firmware/           # Embedded serial protocol and device loop
 ├── fuzz/               # libFuzzer targets

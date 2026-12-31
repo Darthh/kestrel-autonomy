@@ -1,7 +1,7 @@
 // Kestrel, the assistant, in KestrelNav. The drone flies itself: Kestrel gives it goals, as a click on the ground does.
 import type { Area } from "./beam-area.ts";
 import { LANDMARKS, TOWNS } from "./beam-labels.ts";
-import { kestrel, measure } from "./kestrel.ts";
+import { kestrel, measure, until } from "./kestrel.ts";
 import { findPlaces, nearby, point, round } from "./kestrel-places.ts";
 import type { LatLon, Spot } from "./kestrel-places.ts";
 import { AIDS, GROUND, ROUTE, missed } from "./nav-model.ts";
@@ -21,11 +21,6 @@ export interface Page {
   rate(times?: number): number;
 }
 const RATES = [1, 5, 20];
-/** Wait for the flight to come to something. */
-async function until(what: () => unknown, seconds: number) {
-  for (const end = performance.now() + 1000 * seconds; performance.now() < end; await new Promise((next) => setTimeout(next, 100))) if (what()) return true;
-  return false;
-}
 
 export function assist(page: Page) {
   const inside = (x: number, y: number) => x > GROUND.west + 50 && x < GROUND.east - 50 && y > GROUND.south + 50 && y < GROUND.north - 50;
@@ -53,7 +48,7 @@ export function assist(page: Page) {
     here,
     doing() {
       const now = page.now();
-      return !now ? "" : now.over ? "" : now.steered ? "Flying to the goal" : `On its route, next: ${ROUTE[now.next - 1]?.[3] ?? "landing"}`;
+      return !now ? "" : now.over ? "" : now.steered ? "Flying to the goal" : `On its route, next: ${ROUTE[now.next]?.[3] ?? "landing"}`;
     },
     state() {
       const now = page.now();
@@ -61,7 +56,7 @@ export function assist(page: Page) {
       const thought = page.area().where(...(page.at("estimate").slice(0, 2) as [number, number])),
         real = page.area().where(...(page.at("truth").slice(0, 2) as [number, number]));
       return {
-        aircraft: "quadcopter", status: now.over ? `over: ${now.outcome}` : now.steered ? "on its way to a goal the pilot gave" : "on its planned route", next_on_route: ROUTE[now.next - 1]?.[3],
+        aircraft: "quadcopter", status: now.over ? `over: ${now.outcome}` : now.steered ? "on its way to a goal the pilot gave" : "on its planned route", next_on_route: ROUTE[now.next]?.[3],
         thinks_it_is_at: thought.map((v) => round(v, 5)), really_at: real.map((v) => round(v, 5)), where: nearby(spots(), real), position_error_m: round(missed(now), 1), own_estimate_of_error_m: round(now.sigma, 1),
         height_above_ground_m: round(now.height), speed_km_h: round(3.6 * Math.hypot(now.velocity[0], now.velocity[1])), battery_percent: round(now.battery), minutes_flown: round(now.t / 60, 1),
         aids: Object.fromEntries((Object.keys(AIDS) as Aid[]).map((name) => [name, `${AIDS[name]}: ${now[name].on ? (now[name].used ? "in use" : "on") : "off"}${now[name].why ? `, ${now[name].why}` : ""}`])),

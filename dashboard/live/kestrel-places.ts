@@ -67,6 +67,8 @@ const FLOOR = 3.2;
 export interface Building {
   x: number;
   y: number;
+  /** Of its roof, above sea level. */
+  top: number;
   height: number;
   floors: number;
   /** Square metres that it covers. */
@@ -99,7 +101,14 @@ export function buildings(city: City, solid: Pick<Blocks, "parts" | "size">): Bu
       own = ((city.prisms[4 * k + 3] << 16) >> 16) / 10;
     if (own < high - 3) continue; // the tower on it is the building
     if (found.some((b) => Math.hypot(b.x - x, b.y - y) < 4)) continue;
-    found.push({ x, y, height: high - low, floors: Math.max(1, Math.round((high - low) / FLOOR)), area: Math.abs(area) });
+    found.push({ x, y, top: high, height: high - low, floors: Math.max(1, Math.round((high - low) / FLOOR)), area: Math.abs(area) });
   }
   return found;
+}
+/** Whether it is only a small tower, such as a lift shaft, that stands in or on a lower and wider building. */
+export function turret({ x, y, top, area }: Building, parts: (x: number, y: number) => [base: number, top: number][]) {
+  if (area > 250) return false;
+  const reach = Math.sqrt(area / Math.PI) + 7,
+    round = Array.from({ length: 16 }, (_, k) => parts(x + reach * Math.sin((k * Math.PI) / 8), y + reach * Math.cos((k * Math.PI) / 8)));
+  return round.filter((here) => here.length && Math.max(...here.map(([, high]) => high)) < top - 1.5 * FLOOR).length >= 6;
 }

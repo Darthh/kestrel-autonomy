@@ -12,7 +12,7 @@ import type { BeamScene } from "./beam-scene.ts";
 import { electric } from "./airframes.ts";
 import { names } from "./jets.ts";
 import { kestrel, measure, note } from "./kestrel.ts";
-import { beachSpots, buildings, findPlaces, located, nearby, point, readPlaces, round } from "./kestrel-places.ts";
+import { beachSpots, buildings, findPlaces, located, nearby, point, readPlaces, round, turret } from "./kestrel-places.ts";
 import type { Building, LatLon, Spot } from "./kestrel-places.ts";
 
 /** Buildings that a search returns, and the tiles of low ones that it loads at most. */
@@ -90,14 +90,26 @@ export function assist(scene: BeamScene, world: World, cockpit: Cockpit, looking
 
   /** The tall ones of the whole map, once somebody looks for one, and the low ones of the tiles searched so far. */
   let tall: Building[] | undefined;
-  const low = new Map<number, Promise<Building[]>>();
+  const low = new Map<number, Promise<{ list: Building[]; parts: World["parts"] }>>();
   const shifted = (list: Building[], x: number, y: number) => list.map((b) => ({ ...b, x: b.x + x, y: b.y + y }));
-  async function cottages(tile: number) {
+  function cottages(tile: number) {
+    if (!low.has(tile)) low.set(tile, readCottages(tile).catch((error) => (low.delete(tile), Promise.reject(error))));
+    return low.get(tile)!;
+  }
+  async function readCottages(tile: number) {
     const [x, y] = area.middle(tile),
       response = await fetch(area.file("block", tile % area.cols, Math.floor(tile / area.cols)));
     if (!response.ok) throw new Error("Part of the map did not load.");
-    const { part } = await readBlock(await response.arrayBuffer(), x, y, tile);
-    return shifted(buildings(part.city, new Blocks(part.city, part.span)), x, y);
+    const { part } = await readBlock(await response.arrayBuffer(), x, y, tile),
+      solid = new Blocks(part.city, part.span);
+    return { list: shifted(buildings(part.city, solid), x, y), parts: (u: number, v: number) => solid.parts(u - x, v - y) };
+  }
+  /** Whether a building is no more than a tower on a wider one. That may be low, and so not loaded yet. */
+  async function tower(b: Building) {
+    const tile = area.tile(Math.floor((b.x + world.half[0]) / TILE), Math.floor((world.half[1] - b.y) / TILE));
+    if (b.area > 250 || !area.built(tile)) return false;
+    const { parts } = await cottages(tile);
+    return turret(b, (x, y) => [...world.parts(x, y), ...parts(x, y)]);
   }
   /** What a search has named: a drone stops before it, though its walls may not be loaded yet. */
   const listed = new Set<string>();
@@ -113,18 +125,16 @@ export function assist(scene: BeamScene, world: World, cockpit: Cockpit, looking
       fits = (b: Building) => b.floors >= least && b.floors <= most && b.area <= largest && (within === undefined || shore(b) <= within);
     tall ??= scene.skyline.flatMap(({ solid, x, y }) => shifted(buildings(solid.city, solid), x, y));
     const far = (b: { x: number; y: number }) => Math.hypot(b.x - x, b.y - y);
-    let found = tall.filter(fits).sort((a, b) => far(a) - far(b)).slice(0, FEW);
+    let found: Building[] = [];
+    for (const b of tall.filter(fits).sort((a, b) => far(a) - far(b)).slice(0, 40)) if (found.length < FEW && !(await tower(b))) found.push(b);
     // Over 14 m all are in the list above. The low ones come tile by tile, until no nearer one can follow.
     if (least < 5) {
       const tiles = Array.from({ length: area.cols * area.rows }, (_, tile) => tile).filter((tile) => area.built(tile)).map((tile) => ({ tile, middle: area.middle(tile) })).map(({ tile, middle: [u, v] }) => ({ tile, u, v, away: Math.hypot(u - x, v - y) }))
         .filter(({ u, v }) => within === undefined || shore({ x: u, y: v }) < within + 0.71 * TILE).sort((a, b) => a.away - b.away).slice(0, TILES);
       for (let i = 0; i < tiles.length; i += 6) {
         if (found.length === FEW && far(found[FEW - 1]) < tiles[i].away - 0.71 * TILE) break;
-        const lots = await Promise.all(tiles.slice(i, i + 6).map(({ tile }) => {
-          if (!low.has(tile)) low.set(tile, cottages(tile).catch((error) => (low.delete(tile), Promise.reject(error))));
-          return low.get(tile)!;
-        }));
-        found = [...found, ...lots.flat().filter(fits)].sort((a, b) => far(a) - far(b)).slice(0, FEW);
+        const lots = await Promise.all(tiles.slice(i, i + 6).map(({ tile }) => cottages(tile)));
+        found = [...found, ...lots.flatMap(({ list }) => list).filter(fits)].sort((a, b) => far(a) - far(b)).slice(0, FEW);
       }
     }
     return {

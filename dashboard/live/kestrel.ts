@@ -1,6 +1,5 @@
 // Kestrel, the assistant in the corner of every simulator: the K, its chat, and the loop that carries out what Claude asks for.
 // worker/kestrel.ts passes the chat on to Claude. The page gives the flight's state and the hands (kestrel-tools.ts).
-import { onSignedIn } from "../account.ts";
 import { between, located, point, round } from "./kestrel-places.ts";
 import type { LatLon } from "./kestrel-places.ts";
 import { LONGEST, STEPS } from "./kestrel-tools.ts";
@@ -44,6 +43,12 @@ const K = `<svg viewBox="0 0 75 90" aria-hidden="true"><path fill="currentColor"
 let write: (text: string) => void = () => {};
 /** Tell the pilot something that happened by itself, like a landing. */
 export const note = (text: string) => write(text);
+
+/** Wait for the flight to come to something, and say whether it has. */
+export async function until(what: () => unknown, seconds: number) {
+  for (const end = performance.now() + 1000 * seconds; performance.now() < end; await new Promise((next) => setTimeout(next, 100))) if (what()) return true;
+  return false;
+}
 
 /** Distance, bearing, time and battery to a place anywhere. */
 export function measure(here: ReturnType<Sim<SimName>["here"]>, input: Record<string, unknown>) {
@@ -223,5 +228,6 @@ export function kestrel<N extends SimName>(page: Sim<N>) {
   // In a tab of its own, so that the flight goes on. This page hears of it.
   const { pathname, search, hash } = window === top ? location : top!.location;
   sign.href = `../sign-in.html?next=${encodeURIComponent(pathname + search + hash)}`;
-  onSignedIn(() => void look());
+  // account.ts sends this. It lies outside the files that the station keeps for flying offline.
+  new BroadcastChannel("kestrel-account").onmessage = () => void look();
 }
