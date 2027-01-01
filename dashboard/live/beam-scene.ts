@@ -14,7 +14,7 @@ import { photoLayers, putPhoto, slanted } from "./photo-layers.ts";
 import { place } from "./streets.ts";
 import type { Loop } from "./streets.ts";
 
-/** Cells of a tile's own ground a side, and metres between the points of the land around. */
+/** Cells of a tile's own ground a side, and metres between the points of the land around unless its site.json tells. */
 const OWN = 100,
   WIDE_STEP = 300;
 /** The coarse ground is drawn in blocks of this many of its cells a side, and so is the land around. */
@@ -296,6 +296,7 @@ export class BeamScene {
   declare around: number[];
   /** Points of the land around, east to west and north to south. */
   declare wide: [cols: number, rows: number];
+  declare wideStep: number;
   /** The city, a sharper square around the view, and a small moving map during flight. */
   declare shadows: ShadowMap[];
   /** Index grids by how many cells they have a side. */
@@ -377,7 +378,7 @@ export class BeamScene {
     const [area, water, outer, heights, wideWater] = await Promise.all([
       Area.read(name),
       picture(`assets/beam/${name}/water.png`),
-      get(around + "site.json").then((r) => r.json()) as Promise<{ size: [number, number] }>,
+      get(around + "site.json").then((r) => r.json()) as Promise<{ size: [number, number]; step?: number }>,
       get(around + "height.i16").then((r) => r.arrayBuffer()),
       picture(around + "water.png"),
     ]);
@@ -448,7 +449,8 @@ export class BeamScene {
       for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, p, gl.CLAMP_TO_EDGE);
     }
     const land = new Int16Array(heights);
-    this.wide = [W / WIDE_STEP + 1, H / WIDE_STEP + 1];
+    this.wideStep = outer.step ?? WIDE_STEP;
+    this.wide = [W / this.wideStep + 1, H / this.wideStep + 1];
     this.surface(5, width / area.step + 1, area.coarse);
     this.surface(6, this.wide[0], land);
     this.patches = new Map([OWN, OWN / 2, OWN / 4, BLOCK, BLOCK / 2, BLOCK / 4, TILE / area.step].map((n) => [n, this.patch(n)]));
@@ -466,7 +468,7 @@ export class BeamScene {
       return found;
     };
     this.blocks = split(area.coarse, width / area.step + 1, area.step, BLOCK, -width / 2, height / 2);
-    this.outer = split(land, this.wide[0], WIDE_STEP, WIDE_BLOCK, -W / 2, H / 2 - area.meta.up).filter(
+    this.outer = split(land, this.wide[0], this.wideStep, WIDE_BLOCK, -W / 2, H / 2 - area.meta.up).filter(
       ({ middle, reach }) => Math.abs(middle[0]) + reach > width / 2 || Math.abs(middle[1]) + reach > height / 2
     );
 
@@ -1130,8 +1132,8 @@ export class BeamScene {
       });
     }
     if (!casting) {
-      const [W, H] = this.wide.map((n) => (n - 1) * WIDE_STEP),
-        corner = [-W / 2, H / 2 - meta.up, WIDE_STEP, -WIDE_STEP];
+      const [W, H] = this.wide.map((n) => (n - 1) * this.wideStep),
+        corner = [-W / 2, H / 2 - meta.up, this.wideStep, -this.wideStep];
       for (const { col, row, middle, reach } of this.outer) if (seen(...middle, reach)) lay(WIDE_BLOCK, 6, -1, [col, row, 1], corner);
     }
     use(this.programs.city);

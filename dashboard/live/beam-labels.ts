@@ -25,11 +25,14 @@ export const CITIES: Landmark[] = [
   { name: "Carlsbad", at: [33.1605, -117.3480] }, { name: "Encinitas", at: [33.0432, -117.285] }, { name: "Vista", at: [33.2021, -117.2425] },
   { name: "San Marcos", at: [33.1353, -117.1743] }, { name: "Escondido", at: [33.1217, -117.0815] }, { name: "Solana Beach", at: [32.9919, -117.2678] },
   { name: "Rancho Bernardo", at: [33.0228, -117.0744] }, { name: "Valley Center", at: [33.2184, -117.0342] },
-  // Florida Sim, from Homestead to Havana.
+  // Florida Sim, from Miami to Havana.
+  { name: "Miami", at: [25.7742, -80.1936] }, { name: "Coral Gables", at: [25.7331, -80.2585] }, { name: "Kendall", at: [25.6793, -80.3173] },
   { name: "Homestead", at: [25.4687, -80.4776] }, { name: "Key Largo", at: [25.0995, -80.4333] }, { name: "Islamorada", at: [24.9168, -80.6339] },
   { name: "Marathon", at: [24.7199, -81.0755] }, { name: "Big Pine Key", at: [24.6719, -81.3540] }, { name: "Key West", at: [24.5579, -81.7900] },
   { name: "Havana", at: [23.1330, -82.3660] }, { name: "Matanzas", at: [23.0480, -81.5775] }, { name: "Varadero", at: [23.1540, -81.2510] },
   { name: "Cárdenas", at: [23.0385, -81.2035] }, { name: "Santa Cruz del Norte", at: [23.1553, -81.9240] },
+  { name: "Mariel", at: [22.9891, -82.7544] }, { name: "Artemisa", at: [22.8128, -82.7631] }, { name: "San Antonio de los Baños", at: [22.8889, -82.5045] },
+  { name: "Güines", at: [22.8371, -82.0285] }, { name: "Jovellanos", at: [22.8052, -81.1968] },
 ];
 export const TOWNS: Landmark[] = [
   { name: "Pacific Beach", at: [32.7978, -117.2403] }, { name: "Mission Beach", at: [32.771, -117.252] }, { name: "Ocean Beach", at: [32.748, -117.248] },
@@ -52,12 +55,18 @@ export const TOWNS: Landmark[] = [
   { name: "Hidden Meadows", at: [33.2253, -117.1125] }, { name: "Bonsall", at: [33.2887, -117.2259] }, { name: "Pala", at: [33.3653, -117.0767] },
   { name: "Pauma Valley", at: [33.3034, -116.9814] }, { name: "San Pasqual Valley", at: [33.091, -116.999] },
   { name: "Florida City", at: [25.4479, -80.4792] }, { name: "Naranja", at: [25.5180, -80.4230] }, { name: "Cutler Bay", at: [25.5808, -80.3469] }, { name: "Goulds", at: [25.5621, -80.3823] },
+  { name: "Brickell", at: [25.7602, -80.1935] }, { name: "South Beach", at: [25.7800, -80.1330] }, { name: "Coconut Grove", at: [25.7276, -80.2420] }, { name: "Little Havana", at: [25.7655, -80.2190] },
+  { name: "Key Biscayne", at: [25.6968, -80.1635] }, { name: "South Miami", at: [25.7076, -80.2934] }, { name: "Pinecrest", at: [25.6670, -80.3081] }, { name: "Palmetto Bay", at: [25.6218, -80.3248] },
+  { name: "Sweetwater", at: [25.7634, -80.3731] }, { name: "Dry Tortugas", at: [24.6300, -82.8700] },
   { name: "Ocean Reef", at: [25.3120, -80.2830] }, { name: "Tavernier", at: [25.0119, -80.5150] }, { name: "Plantation Key", at: [24.9730, -80.5570] }, { name: "Layton", at: [24.8238, -80.8150] },
   { name: "Duck Key", at: [24.7750, -80.9130] }, { name: "Key Colony Beach", at: [24.7207, -81.0187] }, { name: "Summerland Key", at: [24.6610, -81.4460] }, { name: "Cudjoe Key", at: [24.6715, -81.4984] },
   { name: "Sugarloaf Key", at: [24.6480, -81.5700] }, { name: "Big Coppitt Key", at: [24.5960, -81.6590] }, { name: "Stock Island", at: [24.5670, -81.7370] },
   { name: "Old Havana", at: [23.1365, -82.3525] }, { name: "Centro Habana", at: [23.1385, -82.3665] }, { name: "Vedado", at: [23.1390, -82.3930] }, { name: "Miramar", at: [23.1180, -82.4250] },
   { name: "Regla", at: [23.1290, -82.3300] }, { name: "Guanabacoa", at: [23.1240, -82.3010] }, { name: "Cojímar", at: [23.1624, -82.3001] }, { name: "Alamar", at: [23.1610, -82.2760] },
   { name: "Marianao", at: [23.0820, -82.4310] }, { name: "Boyeros", at: [23.0070, -82.4030] }, { name: "Guanabo", at: [23.1720, -82.1250] },
+  { name: "Guanajay", at: [22.9266, -82.6887] }, { name: "Caimito", at: [22.9516, -82.5938] }, { name: "Bejucal", at: [22.9285, -82.3884] }, { name: "Güira de Melena", at: [22.7933, -82.5073] },
+  { name: "Alquízar", at: [22.8048, -82.5837] }, { name: "Quivicán", at: [22.8232, -82.3553] }, { name: "Melena del Sur", at: [22.7879, -82.1514] }, { name: "San Nicolás", at: [22.7849, -81.9171] },
+  { name: "Madruga", at: [22.9099, -81.8564] }, { name: "Unión de Reyes", at: [22.7964, -81.5381] }, { name: "Perico", at: [22.7703, -81.0188] },
 ];
 /** The best known first: where two labels would overlap, the first one stays. */
 export const LANDMARKS: Landmark[] = [
@@ -164,6 +173,8 @@ export const LANDMARKS: Landmark[] = [
   { name: "Fallbrook Airpark", at: [33.3542, -117.2508], away: 600 },
   { name: "Oceanside Airport", at: [33.2179, -117.3515], away: 1300 },
   { name: "Homestead Air Reserve Base", at: [25.4895, -80.3930], away: 1500 },
+  { name: "PortMiami", at: [25.7745, -80.1710], away: 1700 },
+  { name: "Fort Jefferson", at: [24.6281, -82.8732], away: 420 },
   { name: "Seven Mile Bridge", at: [24.7010, -81.1650], away: 2600 },
   { name: "El Capitolio", at: [23.13525, -82.35965], away: 620 },
   { name: "Castillo del Morro", at: [23.15045, -82.35680], away: 700 },

@@ -40,17 +40,19 @@ const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
     Escondido: { target: [16700, -6900, 200], yaw: 0.6, pitch: 0.36, distance: 2100 },
   } },
   florida: { name: "Florida Sim", views: {
-    "Homestead Base": { target: [97750, 134700, 5], yaw: 0.6, pitch: 0.34, distance: 1500 },
-    "Turkey Point": { target: [103980, 128850, 25], yaw: 0.9, pitch: 0.3, distance: 900 },
-    "Key Largo": { target: [92609, 90258, 5], yaw: 0.6, pitch: 0.34, distance: 3200 },
-    "Seven Mile Bridge": { target: [20239, 47201, 5], yaw: 1.0, pitch: 0.2, distance: 2600 },
-    "Bahia Honda": { target: [7623, 42104, 10], yaw: 0.5, pitch: 0.24, distance: 900 },
-    "Key West": { target: [-44100, 31000, 10], yaw: 0.8, pitch: 0.34, distance: 1900 },
-    "Havana Harbor": { target: [-101493, -124530, 25], yaw: 2.6, pitch: 0.28, distance: 1500 },
-    "Casablanca Shipyard": { target: [-99018, -125060, 5], yaw: 2.6, pitch: 0.4, distance: 620 },
-    "El Capitolio": { target: [-101860, -125890, 30], yaw: 4.9, pitch: 0.34, distance: 620 },
-    Vedado: { target: [-104263, -125209, 45], yaw: 2.9, pitch: 0.3, distance: 1500 },
-    Varadero: { target: [12391, -123707, 5], yaw: 0.9, pitch: 0.34, distance: 2600 },
+    "Homestead Base": { target: [113750, 134700, 5], yaw: 0.6, pitch: 0.34, distance: 1500 },
+    "Downtown Miami": { target: [133900, 166000, 60], yaw: 0.8, pitch: 0.3, distance: 2600 },
+    "Turkey Point": { target: [119980, 128850, 25], yaw: 0.9, pitch: 0.3, distance: 900 },
+    "Key Largo": { target: [108609, 90258, 5], yaw: 0.6, pitch: 0.34, distance: 3200 },
+    "Seven Mile Bridge": { target: [36239, 47201, 5], yaw: 1.0, pitch: 0.2, distance: 2600 },
+    "Bahia Honda": { target: [23623, 42104, 10], yaw: 0.5, pitch: 0.24, distance: 900 },
+    "Key West": { target: [-28100, 31000, 10], yaw: 0.8, pitch: 0.34, distance: 1900 },
+    "Fort Jefferson": { target: [-136720, 39949, 8], yaw: 0.7, pitch: 0.4, distance: 460 },
+    "Havana Harbor": { target: [-85493, -124530, 25], yaw: 2.6, pitch: 0.28, distance: 1500 },
+    "Casablanca Shipyard": { target: [-83018, -125060, 5], yaw: 2.6, pitch: 0.4, distance: 620 },
+    "El Capitolio": { target: [-85860, -125890, 30], yaw: 4.9, pitch: 0.34, distance: 620 },
+    Vedado: { target: [-88263, -125209, 45], yaw: 2.9, pitch: 0.3, distance: 1500 },
+    Varadero: { target: [28391, -123707, 5], yaw: 0.9, pitch: 0.34, distance: 2600 },
   } },
 };
 const asked = new URLSearchParams(location.search).get("area") ?? "";
@@ -458,7 +460,7 @@ function listen() {
     });
   }
   $("guide").hidden = false;
-  $("where").textContent = `${FLORIDA ? "Homestead to Havana" : AREAS[AREA].name}, ${scene.area.meta.size.map((v) => v / 1000).join(" × ")} km`;
+  $("where").textContent = `${FLORIDA ? "Miami to Havana" : AREAS[AREA].name}, ${scene.area.meta.size.map((v) => v / 1000).join(" × ")} km`;
   // The other area opens in a fresh page, which frees this one's graphics memory.
   for (const [key, { name }] of Object.entries(AREAS)) $("area").append(new Option(name, key, false, key === AREA));
   $("area").onchange = () => location.replace("?area=" + $<HTMLSelectElement>("area").value);

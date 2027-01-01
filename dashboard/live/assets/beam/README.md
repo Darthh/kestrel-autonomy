@@ -56,9 +56,10 @@ The `.bin` files are deflated and hold 16-bit words after a head of 32-bit count
 
 ## Florida Sim
 
-`florida` is 248 km east to west and 296 km north to south, from Homestead to Havana, on a transverse Mercator map with its middle at 24.275° N, 81.365° W. `florida-around` is the sea and land 20 km round it. The files are those of the other areas, with these differences:
+`florida` is 280 km east to west and 336 km north to south, from Miami to Havana, on a transverse Mercator map along 81.365° W (`meridian` in `site.json`). Its middle lies 16 km west of that. `florida-around` is the sea and land 20 km round it. The files are those of the other areas, with these differences:
 
 - **Sparse.** Nine tenths of the map is open sea and has no files. Only tiles with at least 20 buildings or a main road in Florida, 250 buildings in Cuba (fewer round Havana and Varadero), a long runway or a landmark have `far`, `block` and `detail` files of their own. Other land, such as the Everglades, has a digit 3 in `site.json` and shows in the photo of 4 km only. The number of files matters because Cloudflare's free plan takes 20,000 for a site.
+- **Detail** files hold 2 × 2 tiles each (`together` in `site.json`): first the four sizes in 32-bit counts, 0 for a tile without, and then the tiles. Their names count in twos.
 - **Names** have three digits for the row and three for the column.
 - **`height.i16`** has a point every 200 m (`step` in `site.json`), and the whole area's photo and water are 62.5 m and 80 m a pixel. Tiles bring their own ground and shore, as elsewhere.
 
