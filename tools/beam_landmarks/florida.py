@@ -1033,7 +1033,7 @@ PLACES = [
     ("Bahia Honda Rail Bridge", 24.655107, -81.289688, railbridge), ("Fat Albert", 24.6975, -81.5050, aerostat),
     ("Naval Air Station Key West", 24.5745, -81.6890, keywestnas), ("Key West International Airport", 24.5545, -81.7570, keywestairport), ("Southernmost Point", 24.54654, -81.79747, southernmost),
     ("Key West Lighthouse", 24.550628, -81.800876, keywestlight), ("Hemingway Home", 24.551198, -81.80061, hemingway), ("Fort Zachary Taylor", 24.547916, -81.810018, zacharytaylor),
-    ("Fort Jefferson", 24.6281, -82.8732, jefferson), ("Custom House", 24.558346, -81.806936, customhouse), ("Cruise ship", 24.5590, -81.8088, cruise),
+    ("Fort Jefferson", 24.62860, -82.87221, jefferson), ("Custom House", 24.558346, -81.806936, customhouse), ("Cruise ship", 24.5590, -81.8088, cruise),
     ("Castillo del Morro", 23.150625, -82.356574, morro), ("La Cabaña", 23.1470, -82.3500, cabana), ("Cristo de La Habana", 23.14399, -82.344949, cristo),
     ("El Capitolio", 23.13520, -82.35960, capitolio), ("Catedral", 23.14135, -82.351855, cathedral), ("Castillo de la Real Fuerza", 23.14110, -82.34968, realfuerza),
     ("Castillo de la Punta", 23.146189, -82.357499, lapunta), ("Museo de la Revolución", 23.141591, -82.356687, revolution), ("Hotel Nacional", 23.14320, -82.38060, nacional),
