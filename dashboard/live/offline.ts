@@ -90,7 +90,7 @@ sw.addEventListener("message", (e) => {
     "profile.js",
     "airframes.js",
     ...[
-      "vbat", "xbat", "ghostx", "bolt", "mq9", "mq1b", "mq8b", "rq4b", "rq7b", "mq8c",
+      "vbat", "xbat", "ghostx", "bolt", "fury", "omen", "roadrunner", "anvil", "altius600", "mq9", "mq1b", "mq8b", "rq4b", "rq7b", "mq8c",
       "lucas", "x47b", "neuron", "shahed238", "shahed136", "avenger", "akinci", "aksungur",
       "mavic3", "evomax",
       "lancet", "switchblade600", "hx2", "warmate", "hornet", "harop",

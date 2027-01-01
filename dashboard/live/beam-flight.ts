@@ -32,7 +32,7 @@ export interface World {
 
 /** The larger of each aircraft's wingspan and length in metres, or its width over the rotors. The models are drawn about 3 m wide. */
 const SIZES: Record<string, number> = {
-  vbat: 3, xbat: 11.9, ghostx: 2.6, bolt: 0.9, mq9: 20.1, mq1b: 16.8, mq8b: 8.4, mq8c: 12.6, rq4b: 39.9, rq7b: 4.3,
+  vbat: 3, xbat: 11.9, ghostx: 2.6, bolt: 0.9, fury: 11.3, omen: 7.3, roadrunner: 1.8, anvil: 0.75, altius600: 2.54, mq9: 20.1, mq1b: 16.8, mq8b: 8.4, mq8c: 12.6, rq4b: 39.9, rq7b: 4.3,
   lucas: 3, x47b: 18.9, neuron: 12.5, avenger: 20.1, akinci: 20, aksungur: 24.2, mavic3: 0.5, evomax: 0.65, mq28: 11.7,
   vampire: 1.9, orlan10: 3.1, leleka: 2, shark: 3.4, tb2: 12, mohajer6: 10, ch95: 12, wingloong2: 20.5, hermes900: 15,
   shahed238: 3.5, shahed136: 3.5, lancet: 1.65, switchblade600: 1.8, hx2: 1.2, warmate: 1.6, hornet: 2.2, harop: 3,
@@ -41,17 +41,17 @@ const SIZES: Record<string, number> = {
 /** How far it leans at most, in degrees, and how many degrees a second it rolls or, where it hovers, turns round.
  *  Estimates: the makers publish neither. Fighter-like jets pull about 4 g, drones that stay up for a day bank gently. */
 const HANDLING: Record<string, [lean: number, rate: number]> = {
-  xbat: [78, 150], mq28: [76, 120], x47b: [65, 50], neuron: [65, 60], avenger: [55, 35], shahed238: [50, 60], rq4b: [25, 7],
+  xbat: [78, 150], fury: [76, 150], roadrunner: [70, 180], mq28: [76, 120], x47b: [65, 50], neuron: [65, 60], avenger: [55, 35], shahed238: [50, 60], rq4b: [25, 7],
   mq9: [45, 20], mq1b: [40, 18], akinci: [40, 15], aksungur: [35, 14], tb2: [40, 25], mohajer6: [40, 25], ch95: [40, 22], wingloong2: [40, 18], hermes900: [35, 16],
-  vbat: [45, 60], rq7b: [45, 45], orlan10: [40, 45], leleka: [45, 60], shark: [45, 55],
+  vbat: [45, 60], omen: [45, 40], altius600: [45, 70], rq7b: [45, 45], orlan10: [40, 45], leleka: [45, 60], shark: [45, 55],
   lucas: [50, 60], shahed136: [45, 50], fp1: [40, 35], liutyi: [35, 30], gerbera: [45, 60], molniya: [45, 70],
   lancet: [60, 120], switchblade600: [60, 120], hx2: [60, 120], warmate: [55, 100], hornet: [55, 90], harop: [60, 70], ram2x: [50, 80],
-  mavic3: [35, 100], evomax: [35, 100], bolt: [40, 120], fpv: [50, 180], vampire: [25, 45], ghostx: [30, 70], mq8b: [25, 35], mq8c: [25, 35],
+  mavic3: [35, 100], evomax: [35, 100], bolt: [40, 120], anvil: [55, 180], fpv: [50, 180], vampire: [25, 45], ghostx: [30, 70], mq8b: [25, 35], mq8c: [25, 35],
 };
 /** The jets: where the nozzle ends, ahead and up, and half its height and width there, in the models' own units. Of two
  *  engines, how far each lies from the middle. */
 export const JETS: Record<string, [ahead: number, up: number, high: number, wide: number, aside?: number]> = {
-  xbat: [-1.227, 0, 0.113, 0.113], avenger: [-1.391, 0.022, 0.036, 0.12], rq4b: [-0.755, 0.087, 0.038, 0.038], x47b: [-0.922, 0.058, 0.026, 0.165],
+  xbat: [-1.227, 0, 0.113, 0.113], fury: [-1.64, 0.086, 0.045, 0.086], roadrunner: [-1.529, 0, 0.094, 0.094, 0.152], avenger: [-1.391, 0.022, 0.036, 0.12], rq4b: [-0.755, 0.087, 0.038, 0.038], x47b: [-0.922, 0.058, 0.026, 0.165],
   neuron: [-1.215, 0.046, 0.03, 0.15], mq28: [-1.493, 0.051, 0.085, 0.085], shahed238: [-1.507, 0.034, 0.06, 0.06],
   f16: [-1.7, -0.02, 0.09, 0.09], f35: [-1.405, -0.014, 0.089, 0.089], fa18e: [-1.576, 0.012, 0.064, 0.064, 0.093], fa18c: [-1.631, -0.018, 0.061, 0.061, 0.094],
   f15c: [-1.431, -0.054, 0.066, 0.066, 0.119], f15e: [-1.431, -0.054, 0.066, 0.066, 0.119], f15ex: [-1.444, -0.054, 0.075, 0.075, 0.119],

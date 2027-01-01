@@ -75,6 +75,11 @@ export const models: Record<string, string> = {
   xbat: "X-BAT",
   ghostx: "Ghost-X",
   bolt: "Bolt",
+  fury: "YFQ-44A Fury",
+  omen: "Omen",
+  roadrunner: "Roadrunner",
+  anvil: "Anvil",
+  altius600: "Altius-600",
   mq9: "MQ-9 Reaper",
   mq1b: "MQ-1B Predator",
   mq8b: "MQ-8B Fire Scout",
@@ -129,6 +134,11 @@ export const specs: Record<string, Specs> = {
   xbat: ["~$27 million", "~1,000 km/h", "15,200 m", "3,700 km"],
   ghostx: ["~$150,000", "~100 km/h", "~3,000 m", "25 km"],
   bolt: ["~$40,000", "~65 km/h", "~1,500 m", "20 km"],
+  fury: ["~$30 million", "~1,000 km/h", "~15,200 m", "~2,700 km"],
+  omen: ["~$2 million", "~300 km/h", "~6,000 m", "~2,000 km"],
+  roadrunner: ["~$200,000", "~1,000 km/h", "~6,000 m", "~100 km"],
+  anvil: ["~$30,000", "~320 km/h", "~3,000 m", "~10 km"],
+  altius600: ["~$150,000", "~165 km/h", "~6,000 m", "440 km"],
   mq9: ["$32 million", "480 km/h", "15,200 m", "1,900 km"],
   mq1b: ["$4 million", "215 km/h", "7,600 m", "1,100 km"],
   mq8b: ["~$15 million", "215 km/h", "6,100 m", "200 km"],
@@ -172,7 +182,7 @@ export const specs: Record<string, Specs> = {
 export const topSpeed = (id: string) => parseFloat(specs[id][1].replace(/[~,]/g, "")) / 3.6;
 // Battery-powered aircraft. The rest burn fuel, which the instruments label FUEL.
 export const electric = new Set([
-  "ghostx", "bolt", "mavic3", "evomax", "vampire", "leleka", "shark",
+  "ghostx", "bolt", "anvil", "altius600", "mavic3", "evomax", "vampire", "leleka", "shark",
   "lancet", "switchblade600", "hx2", "warmate", "hornet", "molniya", "ram2x", "fpv",
 ]);
 export const countries: Record<string, string> = {
@@ -181,7 +191,7 @@ export const countries: Record<string, string> = {
 };
 // The flag represents the lead developer's country, independent of the livery.
 export const origins: Record<string, string> = {
-  vbat: "us", xbat: "us", ghostx: "us", bolt: "us",
+  vbat: "us", xbat: "us", ghostx: "us", bolt: "us", fury: "us", omen: "us", roadrunner: "us", anvil: "us", altius600: "us",
   mq9: "us", mq1b: "us", mq8b: "us", rq4b: "us", rq7b: "us", mq8c: "us",
   lucas: "us", x47b: "us", neuron: "fr", shahed238: "ir", shahed136: "ir",
   avenger: "us", akinci: "tr", aksungur: "tr", mavic3: "cn", evomax: "cn",
@@ -236,6 +246,11 @@ export const proxy: Record<string, Airframe> = {
   vbat: "tailsitter",
   xbat: "tailsitter",
   bolt: "multirotor",
+  fury: "vtol",
+  omen: "tailsitter",
+  roadrunner: "tailsitter",
+  anvil: "multirotor",
+  altius600: "vtol",
   ghostx: "multirotor",
   mq9: "vtol",
   mq1b: "vtol",
@@ -257,6 +272,7 @@ const spans: Record<string, number> = {
   vbat: 3.1,
   xbat: 3.67,
   bolt: 2.4,
+  fury: 3.5, omen: 3.61, roadrunner: 3.63, anvil: 2.9, altius600: 3.56,
   ghostx: 2.35,
   mq9: 3.9,
   mq1b: 4.1,
