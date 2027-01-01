@@ -115,6 +115,12 @@ bool fuse(NavFilter& filter, const Measurement& m, SensorHealth& health, const c
 // feed (with its GPS-free twin), and how that filter gets on with every sensor. PX4 calls these
 // EKF instances and ArduPilot EKF lanes. A scenario without nav_channels has just the one.
 struct NavChannel {
+  double last_gps = -1.0, gps_step = 0.0;
+  Vec2 recovery_offset = Vec2::Zero();
+  void acceptedGps(double t, const Vec3& before) {
+    last_gps = t;
+    gps_step = std::max(gps_step, (nav->state().p - before).head<2>().norm());
+  }
   int unit = 0;  // which set of sensors: 0 is the vehicle's own, the others draw from `noise`
   Rng noise{0};
   ImuOffset turn_on;
@@ -150,6 +156,7 @@ struct NavChannel {
     DeepPtr<NavFilter> nav, reference;
     SensorHealth gps_health, gps_vel_health, baro_health, mag_health;
     std::vector<ImuSample> imu;
+    double last_gps;
   };
   std::optional<Past> past;
 
@@ -210,13 +217,13 @@ FilterParams paramsFrom(const SensorSpec& spec, const WindSpec& wind, double imu
 }
 
 // The numeric telemetry columns; the CSV adds mode and behavior as text.
-constexpr int kRowValues = 48;
+constexpr int kRowValues = 50;
 constexpr const char* kColumns[kRowValues] = {
     "t", "px", "py", "pz", "vx", "vy", "vz", "yaw", "ex", "ey", "ez", "evx", "evy", "evz", "eyaw",
     "pxx", "pyy", "pzz", "pxy", "pxz", "pyz", "syaw", "bvo_x", "bvo_y", "bvo_z", "tbvo_x", "tbvo_y", "tbvo_z",
     "gps", "vo", "link", "battery", "scale", "tscale", "wn", "we", "twn", "twe", "gps_used", "spoof", "tan_n", "tan_e", "tan_sigma",
-    "baro_ok", "mag_ok", "imu_ok", "safety", "wing"};
-bool isFlag(int column) { return (column >= 28 && column < 31) || column == 38 || column >= 43; }
+    "baro_ok", "mag_ok", "imu_ok", "safety", "wing", "gps_fused_at", "gps_step_m"};
+bool isFlag(int column) { return (column >= 28 && column < 31) || column == 38 || (column >= 43 && column < 48); }
 
 void writeHeader(std::ostream& out) {
   std::string header;
@@ -235,7 +242,7 @@ std::vector<std::string> logColumns() {
 struct RowExtras {
   bool gps = true, vo = true, link = true, gps_used = true, baro_ok = true, mag_ok = true, imu_ok = true;
   bool safety = false, wing = false;
-  double battery = 100.0, spoof = 0.0;
+  double battery = 100.0, spoof = 0.0, gps_fused_at = -1.0, gps_step = 0.0;
   Vec2 tan = Vec2::Constant(std::numeric_limits<double>::quiet_NaN());
   double tan_sigma = std::numeric_limits<double>::quiet_NaN();
 };
@@ -250,7 +257,7 @@ std::array<double, kRowValues> rowValues(double t, const TruthState& truth, cons
           double(e.gps), double(e.vo), double(e.link), e.battery,
           x.scale, truth.vo_scale, x.wind.x(), x.wind.y(), truth.wind.x(), truth.wind.y(),
           double(e.gps_used), e.spoof, e.tan.x(), e.tan.y(), e.tan_sigma,
-          double(e.baro_ok), double(e.mag_ok), double(e.imu_ok), double(e.safety), double(e.wing)};
+          double(e.baro_ok), double(e.mag_ok), double(e.imu_ok), double(e.safety), double(e.wing), e.gps_fused_at, e.gps_step};
 }
 
 // snprintf, not iostream: MSVC's stream formatting takes a process-wide locale lock per
@@ -348,6 +355,10 @@ struct AgentSim::State : NavChannel {
     if (s.safe_landing) mission.setLandingMap(surveyed);
     if (s.onboard_map) obstacles.emplace(Vec2(s.home[0], s.home[1]));
     map_lidar_rng = Rng(seed + 83);
+    fog_rng = Rng(seed + 151);
+    uwb_rng = Rng(seed + 157);
+    Rng survey(seed + 158);
+    for (const auto& anchor : s.uwb_anchors) surveyed_anchors.push_back(anchor + survey.normal3(s.uwb_survey_sigma));
     if (s.lidar_odometry) {
       turns.emplace(spec.lidar_sigma);
       lidar_mount = expRot(Rng(seed + 113).normal3(truth_spec.lidar_mount_error * kPi / 180.0));
@@ -377,7 +388,10 @@ struct AgentSim::State : NavChannel {
     if (s.camera_flight) {
       FrameSpec frames;
       frames.mount_error = s.camera_mount_error * kPi / 180.0;
+      frames.moving_roof = s.moving_roof;
       shutter.emplace(frames, std::make_shared<const PhotoGround>(loadPhotoGround(atlasFolder(s.map_source.substr(6)))), site, s.light, seed + 107);
+      frames.moving_roof = {};  // Keep the true position and speed of the foreground out of odometry.
+      frames.reject_moving = s.reject_moving;
       camera_nav.emplace(frames, site, params.gyro_noise);
       params.history += static_cast<int>(0.5 * spec.imu_rate / spec.vo_rate);  // a velocity is that of the time between two frames
       // How far off the ground is comes from the map, so what the map has wrong there is the camera's scale, and changes along the way.
@@ -553,15 +567,18 @@ struct AgentSim::State : NavChannel {
   std::ostream* lidar_log = nullptr; // scoring/analysis: per-firing LiDAR returns
   std::ostream* klog = nullptr;  // binary telemetry log
   SensorTap tap;
+  DeepPtr<NavFilter> external;
+  double external_stamp = -1.0;
+  const NavFilter& solution() const { return external ? *external : *nav; }
   std::vector<FlightSample>* samples = nullptr;
   std::size_t logged_mission = 0, logged_sensor = 0;  // events already in the log
 
   void logRecord(double t) {
     LogRecord r;
     r.step = static_cast<std::uint32_t>(k);
-    const auto v = rowValues(t, vehicle.truth(), *nav, row);
+    const auto v = rowValues(t, vehicle.truth(), solution(), row);
     r.values.assign(v.begin(), v.end());
-    for (int i = 0; i < kNavDim; ++i) r.values.push_back(nav->cov()(i, i));
+    for (int i = 0; i < kNavDim; ++i) r.values.push_back(solution().cov()(i, i));
     r.mode = toString(mission.guidance().mode);
     r.behavior = mission.activePath();
     const auto& said = mission.events();
@@ -632,7 +649,42 @@ struct AgentSim::State : NavChannel {
   std::vector<double> lidar_ranges;  // latest range per beam, NaN = no return
   std::optional<ObstacleMap> obstacles;       // onboard_map: what its lidar has added to the survey
   std::shared_ptr<const Buildings> believed;  // both together, once there is something to add
-  Rng map_lidar_rng{0};
+  std::vector<Vec3> surveyed_anchors;
+  Rng map_lidar_rng{0}, fog_rng{0}, uwb_rng{0};
+  UwbCounts uwb;
+  bool fuseRange(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma) {
+    const auto apply = [&](NavFilter& filter) { return filter.update(rangeMeasurement(anchor, anchor_cov, range, sigma, filter.state().p)); };
+    for (NavChannel& c : spares) apply(*c.nav);
+    return apply(*nav);
+  }
+
+  void rangeAnchors(double t) {
+    const Vec3& rx = vehicle.truth().p;
+    for (std::size_t i = 0; i < s.uwb_anchors.size(); ++i) {
+      ++uwb.attempted;
+      const Vec3& anchor = s.uwb_anchors[i];
+      const Vec3 delta = anchor - rx;
+      const double d = delta.norm();
+      const double range_noise = uwb_rng.normal(s.uwb_sigma);
+      const bool missed = uwb_rng.uniform() < s.uwb_drop_prob;
+      if (missed || d < 0.05 || d > 100.0 || (s.uwb_failed == static_cast<int>(i + 1) && t >= s.uwb_fail_at)) {
+        ++uwb.dropped;
+        continue;
+      }
+      const bool blocked = traceScene(terrain, s.boxes, rx, delta / d, d - 0.01).object >= 0;
+      if (blocked) ++uwb.blocked;
+      const double measured = d + range_noise + (blocked ? s.uwb_nlos_bias : 0.0);
+      if (measured > 0 && fuseRange(surveyed_anchors[i], sq(s.uwb_survey_sigma) * Mat3::Identity(), measured, s.uwb_sigma)) {
+        ++uwb.fused;
+        aids.uwb = t;
+      }
+    }
+  }
+  bool lostEcho(double range) {
+    const Weather& w = s.wind.weather;
+    if (w.visibility >= Weather{}.visibility && w.rain == 0.0) return false;
+    return fog_rng.uniform() < lidarDropoutProb(range, w.visibility, w.rain);
+  }
   std::optional<LidarOdometry> turns;  // lidar_odometry
   Mat3 lidar_mount = Mat3::Identity();
   int plain_turns = 0;                 // of late that did not show every direction; below 0, that did
@@ -798,8 +850,7 @@ struct AgentSim::State : NavChannel {
   };
 
   // Shared physical visibility (terrain, buildings, boxes), reacquisition and NLOS delay model.
-  // shortcut: NLOS reflection is a stochastic positive-bias delay, not specular multi-bounce ray tracing;
-  // upgrade to reflected wall rays when calibrating multipath against urban recordings.
+  // The default is a random excess distance. Optional geometry requires two clear legs.
   std::vector<SatObs> observeSky(const Vec3& rx_pos, double t) {
     const std::vector<Satellite> raw = s.gnss_orbits ? skyAt(sat_orbits, t) : sats;
     std::vector<SatObs> out;
@@ -823,7 +874,14 @@ struct AgentSim::State : NavChannel {
       const auto prn = static_cast<std::size_t>(sat.prn);
       if (blocked) {
         sat_los_since[prn] = -1.0;
-        if (s.gnss_reflection_prob > 0.0 && sat_rng[prn].uniform() < s.gnss_reflection_prob) {
+        if (s.gnss_specular && s.buildings) {
+          const auto clear = [&](const Vec3& p, const Vec3& dir, double length) {
+            return length > 0 && traceScene(terrain, s.boxes, p, dir, length).object < 0;
+          };
+          const double excess = specularReflectionDelay(*s.buildings, rx_pos, los, 300.0, clear);
+          o.nlos = std::isfinite(excess);
+          if (o.nlos) o.excess = excess;
+        } else if (s.gnss_reflection_prob > 0.0 && sat_rng[prn].uniform() < s.gnss_reflection_prob) {
           o.nlos = true;
           o.excess = s.gnss_reflection_bias > 0.0
                          ? -s.gnss_reflection_bias * std::log(std::max(1e-12, 1.0 - sat_rng[prn].uniform()))
@@ -1013,9 +1071,15 @@ struct AgentSim::State : NavChannel {
         if (holds(sat)) push(sat, gnss_rng, 0.0);
       }
     }
-    for (NavChannel& spare : spares) spare.nav->updateGnss(e, s.raim ? raim_excluded : -1, s.raim);
-    const GnssCheck c = nav->updateGnss(e, s.raim ? raim_excluded : -1, s.raim);
-    raimEvents(c.ok, c.excluded_prn, c.held_out_nis, t, "fault not attributable; GNSS not used");
+    const auto apply = [&](NavChannel& channel) {
+      const Vec3 before = channel.nav->state().p;
+      const GnssCheck result = channel.nav->updateGnss(e, s.raim ? raim_excluded : -1, s.raim);
+      if (result.ok && result.used > 0) channel.acceptedGps(t, before);
+      return result;
+    };
+    for (NavChannel& spare : spares) apply(spare);
+    const GnssCheck c = apply(*this);
+    raimEvents(c.ok && c.used > 0, c.excluded_prn, c.held_out_nis, t, "fault not attributable; GNSS not used");
   }
 
   void raimEvents(bool ok, int excluded_prn, double held_out_nis, double t, const std::string& alarm) {
@@ -1053,6 +1117,10 @@ struct AgentSim::State : NavChannel {
       best = std::max(best, linkSnrDb(s.link, down ? p : antenna, down ? antenna : p, hills, s.comm_jammers, t, kGroundGainDb));
     }
     return best;
+  }
+
+  bool usingGps(double t) const {
+    return gps_trusted && gps_health.healthy() && last_gps >= 0.0 && t - last_gps < static_cast<double>(gps_every) * dt - 1e-8;
   }
 
   bool gpsJammed(double t) const {
@@ -1093,6 +1161,9 @@ struct AgentSim::State : NavChannel {
     c.reference = std::move(past.reference);
     // The sensors are judged as they were then too: what was refused since was the gyro's fault.
     c.gps_health = past.gps_health;
+    c.last_gps = past.last_gps;
+    c.gps_step = 0.0;
+    c.recovery_offset.setZero();
     c.gps_vel_health = past.gps_vel_health;
     c.baro_health = past.baro_health;
     c.mag_health = past.mag_health;
@@ -1133,7 +1204,7 @@ struct AgentSim::State : NavChannel {
     if (!c.imu_ok || !c.gyro_stuck.repeating()) {
       c.past.reset();
     } else if (!stuck) {
-      if (!c.past) c.past = NavChannel::Past{c.nav, c.reference, c.gps_health, c.gps_vel_health, c.baro_health, c.mag_health, {}};
+      if (!c.past) c.past = NavChannel::Past{c.nav, c.reference, c.gps_health, c.gps_vel_health, c.baro_health, c.mag_health, {}, c.last_gps};
       c.past->imu.push_back(c.imu);
     }
     if (stuck) {
@@ -1430,18 +1501,19 @@ void AgentSim::State::turnLidar(double t) {
       const double el = (j - 0.5 * (rings - 1)) * step;
       const Vec3 dir(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), -std::sin(el));
       const Hit hit = traceScene(terrain, s.boxes, p_fire, q_fire.toRotationMatrix() * (lidar_mount * dir), truth_spec.lidar_range);
-      const bool echo = hit.object >= 0;
+      const bool lost = hit.object >= 0 && lostEcho(hit.distance);
+      const bool echo = hit.object >= 0 && !lost;
       const double range = echo ? hit.distance + map_lidar_rng.normal(truth_spec.lidar_sigma) : std::numeric_limits<double>::quiet_NaN();
       const Vec3 end = ep_fire + (echo ? range : spec.lidar_range) * (eq_fire.toRotationMatrix() * dir);
       // The ground and the surveyed buildings are on the map already.
       const bool known = echo && (-end.z() < map.height(end.x(), end.y()) + kGround + 2.0 * map.unsure() ||
                                   (s.buildings && s.buildings_surveyed && s.buildings->touches(end, slack)));
-      sweep.push_back({end, echo && !known});
+      if (!lost) sweep.push_back({end, echo && !known});  // An attenuated ray cannot clear a mapped obstacle.
       if (tap.turn && echo) returns.push_back({range * dir, (u - 1.0) * sweep_period, j});
       if (turns) turn.echoes.emplace_back(x.q.toRotationMatrix().transpose() * (range * (eq_fire.toRotationMatrix() * dir) - (1.0 - u) * turn_path));  // NaN without an echo
       if (lidar_log != nullptr)
         *lidar_log << t << ',' << j << ',' << (u - 1.0) * sweep_period << ',' << range << ',' << echo << ','
-                   << end.x() << ',' << end.y() << ',' << end.z() << '\n';
+                   << end.x() << ',' << end.y() << ',' << end.z() << ',' << (hit.object >= 0 ? hit.distance : -1.0) << ',' << lost << '\n';
     }
   }
   if (tap.turn) tap.turn(t, returns);
@@ -1503,6 +1575,11 @@ bool AgentSim::State::step() {
   }
   {
     const double t = static_cast<double>(k) * dt;
+    if (external && t - external_stamp > 0.5 + 1e-9) {
+      outcome = "external_timeout";
+      over = true;
+      return false;
+    }
     {
       int w = -1;
       for (std::size_t i = 0; i < s.wind_changes.size(); ++i) {
@@ -1539,7 +1616,11 @@ bool AgentSim::State::step() {
         row.link = !inAny(s.link_losses, t) && (!s.radio_terrain || std::any_of(antennas.begin(), antennas.end(), hears));
       }
       row.battery = battery;
-      row.gps_used = row.gps && gps_trusted && gps_health.healthy();
+      row.gps_used = !external && row.gps && usingGps(t);
+      row.gps_fused_at = external ? -1.0 : last_gps;
+      row.gps_step = external ? 0.0 : gps_step;
+      gps_step = 0.0;
+      for (NavChannel& spare : spares) spare.gps_step = 0.0;
       row.baro_ok = baro_health.healthy();
       row.mag_ok = compassUsed(*this, t);
       row.imu_ok = imu_ok;
@@ -1551,7 +1632,7 @@ bool AgentSim::State::step() {
       gps_edge.update(row.gps, t, "gps_lost", "gps_restored", events);
       vo_edge.update(row.vo, t, "vo_lost", "vo_restored", events);
       link_edge.update(row.link, t, "link_lost", "link_restored", events);
-      MissionInputs in{t, nav->state(), nav->cov().block<3, 3>(0, 0), row.link, battery, imu_ok, height_agl,
+      MissionInputs in{t, solution().state(), solution().cov().block<3, 3>(0, 0), row.link, battery, imu_ok, height_agl,
                        safety.blockedFor(t), false, {}, motor_ok};
       if (vehicle.slungLoad().attached) {
         in.carrying = true;
@@ -1574,6 +1655,8 @@ bool AgentSim::State::step() {
         if (in.target_valid != target_tracking) events.push_back({t, in.target_valid ? "landing_target_acquired" : "landing_target_lost", ""});
         target_tracking = in.target_valid;
       }
+      in.gps_aiding = row.gps_used;
+      in.vo_aiding = row.vo && aids.vo >= 0.0 && t - aids.vo < 1.0;
       mission.tick(in);
       vehicle.setWingMode(mission.wingMode());
       if (mission.releaseRequested() && vehicle.slungLoad().attached) {
@@ -1583,13 +1666,13 @@ bool AgentSim::State::step() {
         events.push_back({t, "payload_released", "swing " + fmt(release_swing * 180.0 / kPi) + " deg, load " +
                                                      fmt(-lp.z() - terrain.height(lp.x(), lp.y())) + " m above the ground"});
       }
-      if (csv != nullptr) writeRow(*csv, t, vehicle.truth(), *nav, row, mission);
+      if (csv != nullptr) writeRow(*csv, t, vehicle.truth(), solution(), row, mission);
       if (klog != nullptr) logRecord(t);
       if (samples != nullptr) {
         const TruthState& x = vehicle.truth();
-        const NavState& e = nav->state();
-        samples->push_back({t, x.p, e.p, nav->cov().block<3, 3>(0, 0), yawOf(x.q.toRotationMatrix()), yawOf(e.q.toRotationMatrix()),
-                            x.wind.head<2>(), e.wind, row.battery, row.gps});
+        const NavState& e = solution().state();
+        samples->push_back({t, x.p, e.p, solution().cov().block<3, 3>(0, 0), yawOf(x.q.toRotationMatrix()), yawOf(e.q.toRotationMatrix()),
+                            x.wind.head<2>(), e.wind, row.battery, row.gps, row.gps_used});
       }
       if (environment != nullptr) {
         const auto air = vehicle.air();
@@ -1606,7 +1689,15 @@ bool AgentSim::State::step() {
       }
     }
     if (k % control_every == 0) {
-      accel_cmd = mission.accelCommand(nav->state(), t);
+      NavState control = solution().state();
+      if (!external && s.gps_blend_s > 0.0) {
+        // The safety monitor and collision checks always see the full correction immediately.
+        control.p.head<2>() += recovery_offset;
+        const double decay = std::exp(-static_cast<double>(control_every) * dt / s.gps_blend_s);
+        recovery_offset *= decay;
+        for (auto& spare : spares) spare.recovery_offset *= decay;
+      }
+      accel_cmd = mission.accelCommand(control, t);
       if (vehicle.slungLoad().attached) {
         senseLoad();
         // Swing damping: move the hook the way the load is moving relative to it, which adds
@@ -1619,7 +1710,7 @@ bool AgentSim::State::step() {
       // Collision avoidance shapes the command first; the safety monitor still has the last word.
       bool avoiding_now = false;
       if (s.collision_avoidance && !neighbours.empty() && mission.givesWay()) {
-        const NavState& x = nav->state();
+        const NavState& x = solution().state();
         AvoidParams ap;
         ap.radius = s.avoid_radius * (avoiding ? 1.3 : 1.0);  // hysteresis: release only once clearly clear
         if (s.avoid_predict) ap.lag = kAvoidTau;
@@ -1645,7 +1736,7 @@ bool AgentSim::State::step() {
         const bool near_ground = !mission.airborne() || mission.guidance().mode == GuidanceMode::Land;
         // The lidar fan sees rising ground ahead before the altimeter under the vehicle does.
         const double agl = s.lidar ? std::min(height_agl, lidarFloor()) : height_agl;
-        accel_cmd = safety.filter(accel_cmd, nav->state(), Mission::horizontalSigma(nav->cov().block<3, 3>(0, 0)),
+        accel_cmd = safety.filter(accel_cmd, solution().state(), Mission::horizontalSigma(solution().cov().block<3, 3>(0, 0)),
                                   agl, near_ground, t);
         if (safety.overriding() != safety_was_active) {
           events.push_back({t, safety.overriding() ? "safety_override" : "safety_released", safety.reason()});
@@ -1659,7 +1750,7 @@ bool AgentSim::State::step() {
     // A drone tilts by its own idea of north, so a heading error turns its thrust as well.
     // shortcut: only after a start without a compass, elsewhere the few degrees are left out; needed
     // everywhere to study control with a large heading error.
-    const Vec3 thrust = blind_start ? Vec3(expRot(Vec3(0.0, 0.0, nav::headingBetween(vehicle.truth().q, nav->state().q))) * accel_cmd) : accel_cmd;
+    const Vec3 thrust = (external || blind_start) ? Vec3(expRot(Vec3(0.0, 0.0, nav::headingBetween(vehicle.truth().q, solution().state().q))) * accel_cmd) : accel_cmd;
     const ImuSample own_imu = vehicle.step(thrust, dt);
     if (!s.boxes.empty()) {
       const Vec3 delta = vehicle.truth().p - last_position;
@@ -1733,6 +1824,8 @@ bool AgentSim::State::step() {
     const bool gps_available = !gpsJammed(tn);
 
     if (n % gps_every == 0 && gps_available) {
+      const double previous_fix = last_gps;
+      const Vec2 prior = nav->state().p.head<2>();
       // Glitches and spoofing move the position the receiver computes: the reported fix, or in
       // pseudorange mode the point every range is consistent with (so RAIM cannot see it).
       Vec3 z = s.gnss_pseudorange ? Vec3(vehicle.truth().p) : vehicle.gpsPosition();
@@ -1766,8 +1859,15 @@ bool AgentSim::State::step() {
         if (have_fix) fix_sigma = std::sqrt(0.5 * sol.cov.topLeftCorner<2, 2>().trace());
       }
       if (gps_trusted && have_fix) {
-        const bool passed = fuse(*nav, gps, gps_health, "gps", tn, &events);
-        for (NavChannel& c : spares) fuse(*c.nav, gps, c.gps_health, "gps", tn, nullptr);
+        const auto apply = [&](NavChannel& c, std::vector<Event>* log) {
+          const Vec3 before = c.nav->state().p;
+          const bool active = c.gps_health.healthy();
+          const bool ok = fuse(*c.nav, gps, c.gps_health, "gps", tn, log);
+          if (active && ok) c.acceptedGps(tn, before);
+          return ok;
+        };
+        const bool passed = apply(*this, &events);
+        for (NavChannel& c : spares) apply(c, nullptr);
         if (passed != gps_accepting) {
           events.push_back({tn, passed ? "gps_accepted" : "gps_rejected", "NIS " + fmt(nav->lastNis())});
           gps_accepting = passed;
@@ -1794,6 +1894,11 @@ bool AgentSim::State::step() {
         }
       }
       if (gps_trusted) checkGps(tn);
+      if (last_gps == tn && previous_fix >= 0.0 && tn - previous_fix > 1.5 * static_cast<double>(gps_every) * dt) {
+        const Vec2 correction = nav->state().p.head<2>() - prior;
+        if (s.gps_blend_s > 0.0) recovery_offset -= correction;
+        events.push_back({tn, "gps_fusion_resumed", fmt(correction.norm()) + " m horizontal correction"});
+      }
       if (s.gps_velocity && gps_trusted && have_fix) {
         Vec3 v = vehicle.truth().v + gps_vel_rng.normal3(truth_spec.gps_vel_sigma);
         // A false position that walks east reports that speed as well, once for each spoofer that walks it.
@@ -1913,7 +2018,11 @@ bool AgentSim::State::step() {
         CameraLook& look = looks.emplace_back();
         look.t = tn;
         look.tracks = static_cast<int>(camera_nav->tracks().size());
-        for (const auto& track : camera_nav->tracks()) look.used += track.used;
+        look.moving_rejected = camera_nav->movingRejected();
+        for (const auto& track : camera_nav->tracks()) {
+          look.used += track.used;
+          if (track.used && shutter->movingAt(track.to)) ++look.moving_used;
+        }
         if (looks.size() > 1) look.true_v = look_q.slerp(0.5, x.q).toRotationMatrix().transpose() * (x.p - look_p) / (static_cast<double>(vo_every) * dt);
         if (seen) {
           look.v = seen->z;
@@ -1976,6 +2085,7 @@ bool AgentSim::State::step() {
         }
         ++vo_packets.delivered;
       }
+      if (tap.velocity) tap.velocity(tn - m.delay_steps * dt, Vec3(m.z));
       const Vec3 over_ground = nav->state().q.toRotationMatrix() * Vec3(m.z);
       if (camera_was && (over_ground - *camera_was).norm() > 0.5 + 7.0 * spec.vo_sigma) camera_jump = tn;
       camera_was = over_ground;
@@ -2035,6 +2145,7 @@ bool AgentSim::State::step() {
         if (c.reference) c.reference->update(m);
       });
     }
+    if (!s.uwb_anchors.empty() && n % gps_every == 0) rangeAnchors(tn);
     if (n % range_every == 0) {
       if (radar) lookDown(*radar, tn);
       if (const double range = groundRange(); std::isfinite(range)) height_agl += 0.3 * (range - height_agl);
@@ -2056,7 +2167,7 @@ bool AgentSim::State::step() {
       }
     }
     if (s.terrain_nav && n % range_every == 0 && height_agl > kTerrainMinHeight) {
-      const bool gps_usable = gps_available && gps_trusted && gps_health.healthy();
+      const bool gps_usable = gps_available && (n < gps_every || usingGps(tn));
       const auto reacquire = [&](const char* why) {
         terrain_tracking = false;
         tan.start(nav->state().p.head<2>(), nav->cov().topLeftCorner<2, 2>());
@@ -2166,7 +2277,7 @@ bool AgentSim::State::step() {
       }
     }
     if (s.map_nav && n % map_every == 0 && height_agl > (camera_nav ? kFrameMinHeight : kMapMinHeight) && !(camera_nav && inAny(s.vo_outages, tn))) {
-      const bool gps_usable = gps_available && gps_trusted && gps_health.healthy();
+      const bool gps_usable = gps_available && (n < gps_every || usingGps(tn));
       if (gps_usable == map_active) {
         map_active = !gps_usable;
         events.push_back({tn, map_active ? "map_nav_started" : "map_nav_stopped", ""});
@@ -2254,7 +2365,8 @@ bool AgentSim::State::step() {
       const auto hit = traceBoxes(s.boxes, truth.p, truth.q * lidarBeam(beam, s.lidar_beams), truth_spec.lidar_range);
       const double ground_range = lidarRange(truth, terrain, beam, s.lidar_beams, truth_spec, sensor_rng);
       const bool obstacle = hit.object > 0 && (!std::isfinite(ground_range) || hit.distance < ground_range);
-      const double range = obstacle ? hit.distance + sensor_rng.normal(truth_spec.lidar_sigma) : ground_range;
+      double range = obstacle ? hit.distance + sensor_rng.normal(truth_spec.lidar_sigma) : ground_range;
+      if (std::isfinite(range) && lostEcho(range)) range = std::numeric_limits<double>::quiet_NaN();
       lidar_ranges[static_cast<std::size_t>(beam)] = range;
       // While tracking terrain, each beam is one more terrain height, at the point it hit.
       if (!obstacle && terrain_tracking && std::isfinite(range) && nav->state().v.head<2>().norm() > kTerrainMinSpeed) {
@@ -2317,7 +2429,7 @@ void AgentSim::setGnssLog(std::ostream* output) {
 
 void AgentSim::setLidarLog(std::ostream* output) {
   st_->lidar_log = output;
-  if (output != nullptr) *output << "t,ring,rel_time_s,range_m,valid,wx,wy,wz\n";
+  if (output != nullptr) *output << "t,ring,rel_time_s,range_m,valid,wx,wy,wz,target_m,weather_lost\n";
 }
 
 void AgentSim::setSensorTap(SensorTap tap) { st_->tap = std::move(tap); }
@@ -2353,7 +2465,21 @@ double AgentSim::time() const { return static_cast<double>(st_->k) * st_->dt; }
 bool AgentSim::done() const { return st_->over; }
 Mission& AgentSim::mission() { return st_->mission; }
 const Mission& AgentSim::mission() const { return st_->mission; }
-const NavFilter& AgentSim::navigation() const { return *st_->nav; }
+const NavFilter& AgentSim::navigation() const { return st_->solution(); }
+void AgentSim::externalEstimate(double stamp, const NavState& x, double sigma, bool healthy) {
+  if (!std::isfinite(stamp) || stamp < 0 || stamp <= st_->external_stamp || stamp > time() + 1e-9 ||
+      time() - stamp > 0.5 || (!st_->external && time() != 0))
+    throw std::invalid_argument("external estimates must start at launch and be fresh and ordered");
+  if (!healthy) {
+    if (!st_->external) throw std::invalid_argument("need a healthy initial estimate");
+    return;  // An unhealthy update does not renew the deadline.
+  }
+  if (!x.p.allFinite() || !x.v.allFinite() || !x.q.coeffs().allFinite() || std::abs(x.q.norm() - 1.0) > 1e-5 ||
+      !(sigma > 0 && sigma <= 1e5)) throw std::invalid_argument("invalid external estimate");
+  if (!st_->external) st_->external = st_->nav->clone();
+  st_->external_stamp = stamp;
+  st_->external->reset(x, sq(sigma) * MatN::Identity());
+}
 const TruthState& AgentSim::truth() const { return st_->vehicle.truth(); }
 const Terrain& AgentSim::terrain() const { return st_->terrain; }
 double AgentSim::battery() const { return st_->battery; }
@@ -2388,9 +2514,7 @@ bool AgentSim::fuseVisualFix(const Vec2& position, double sigma) {
 }
 
 bool AgentSim::fuseRange(const Vec3& anchor, const Mat3& anchor_cov, double range, double sigma) {
-  const auto fuseInto = [&](NavFilter& nav) { return nav.update(rangeMeasurement(anchor, anchor_cov, range, sigma, nav.state().p)); };
-  for (NavChannel& c : st_->spares) fuseInto(*c.nav);
-  return fuseInto(*st_->nav);
+  return st_->fuseRange(anchor, anchor_cov, range, sigma);
 }
 
 void AgentSim::setNeighbours(std::vector<Neighbour> neighbours) { st_->neighbours = std::move(neighbours); }
@@ -2406,7 +2530,7 @@ AgentStatus AgentSim::status() const {
   }
   a.vo = r.vo;
   a.link = r.link;
-  a.gps_used = r.gps_used;
+  a.gps_used = !st_->external && a.gps && st_->usingGps(time());
   a.safety = st_->safety.overriding();
   a.avoiding = st_->avoiding;
   a.wing = st_->mission.wingMode();
@@ -2420,6 +2544,7 @@ AgentStatus AgentSim::status() const {
   a.target = st_->last_sight;
   a.target_t = st_->last_sight_t;
   a.aids = st_->aids;
+  a.aids.gps = st_->external ? -1.0 : st_->last_gps;
   a.height = st_->height_agl;
   return a;
 }
@@ -2445,6 +2570,7 @@ RunResult AgentSim::result() const {
     }
   }
   result.camera = st_->looks;
+  result.uwb = st_->uwb;
   result.vo_packets = st_->vo_packets;
   result.jammer = st_->jam_finder.found();
   result.ship = st_->s.ship;

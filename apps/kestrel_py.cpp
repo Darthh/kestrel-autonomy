@@ -6,6 +6,7 @@
 #include <pybind11/stl.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -111,6 +112,31 @@ class Flight {
     });
   }
 
+  void estimate(double stamp, const std::array<double, 3>& p, const std::array<double, 3>& v,
+                const std::array<double, 4>& q, double sigma, bool healthy) {
+    NavState x;
+    x.p = Vec3(p.data());
+    x.v = Vec3(v.data());
+    x.q = Quat(q[0], q[1], q[2], q[3]);
+    agent_.externalEstimate(stamp, x, sigma, healthy);
+  }
+
+  void recordSensors() {
+    SensorTap tap;
+    tap.imu = [this](double t, const ImuSample& z) {
+      imu_.push_back({t, z.accel.x(), z.accel.y(), z.accel.z(), z.gyro.x(), z.gyro.y(), z.gyro.z()});
+    };
+    tap.velocity = [this](double t, const Vec3& z) { vo_.push_back({t, z.x(), z.y(), z.z()}); };
+    agent_.setSensorTap(std::move(tap));
+  }
+
+  py::tuple measurements() {
+    auto batch = py::make_tuple(imu_, vo_);
+    imu_.clear();
+    vo_.clear();
+    return batch;
+  }
+
   py::tuple estimatedPose() const {
     const auto& x = agent_.navigation().state();
     return py::make_tuple(py::make_tuple(x.p.x(), x.p.y(), x.p.z()),
@@ -176,6 +202,8 @@ class Flight {
  private:
   Scenario scenario_;
   py::function camera_;
+  std::vector<std::array<double, 7>> imu_;
+  std::vector<std::array<double, 4>> vo_;
   AgentSim agent_;
 };
 
@@ -321,6 +349,10 @@ PYBIND11_MODULE(kestrel_py, m) {
       .def(py::init<const std::string&, std::uint64_t>(), py::arg("config"), py::arg("seed"))
       .def("advance", &Flight::advance, py::arg("seconds"), py::call_guard<py::gil_scoped_release>())  // threads fly in parallel
       .def("set_camera", &Flight::setCamera)
+      .def("estimate", &Flight::estimate, py::arg("stamp"), py::arg("position"), py::arg("velocity"),
+           py::arg("quaternion"), py::arg("sigma"), py::arg("healthy") = true)
+      .def("record_sensors", &Flight::recordSensors)
+      .def("measurements", &Flight::measurements)
       .def("estimated_pose", &Flight::estimatedPose)
       .def("visual_fix", &Flight::visualFix)
       .def("progress", &Flight::progress)

@@ -181,7 +181,7 @@ constexpr Rule kRunRules[] = {
     {"geolocation_error_max", "Worst target-location error (m)", "geolocation_error_max", Kind::Max},
     {"geolocation_within_3sigma", "Target errors inside the tracker's 3-sigma", "geolocation_within_3sigma", Kind::Min},
     {"gps_denied_time_max", "Time without GPS (s)", "gps_denied_time", Kind::Max},
-    {"gps_denied_time_min", "Time without GPS, jammer in the way (s)", "gps_denied_time", Kind::Min},
+    {"gps_denied_time_min", "Time without GPS aiding (s)", "gps_denied_time", Kind::Min},
     {"touchdown_on", "What it came down on", "touchdown_on", Kind::Equals},
     {"touchdown_room_min", "Nearest building where it came down (m)", "touchdown_room", Kind::Min},
     {"touchdown_slope_max_deg", "Slope of the ground it came down on (deg)", "touchdown_slope_deg", Kind::Max},
@@ -367,14 +367,16 @@ Metrics runMetrics(const Scenario& s, const RunResult& r, const std::vector<Flig
   if (flight.empty()) throw std::invalid_argument("a run without samples cannot be scored");
   const Vec2 home(s.home[0], s.home[1]);
   std::vector<double> err, sigma, err_gps, err_denied, err_glitch, err_v, yaw, wind, range;
-  double denied = 0.0, battery = std::numeric_limits<double>::infinity();
+  double denied = 0.0, outage = 0.0, battery = std::numeric_limits<double>::infinity();
   int within = 0;
   for (std::size_t i = 0; i < flight.size(); ++i) {
     const FlightSample& f = flight[i];
     err.push_back((f.est_p - f.p).head<2>().norm());
     sigma.push_back(std::sqrt(f.cov(0, 0) + f.cov(1, 1)));
-    (f.gps ? err_gps : err_denied).push_back(err.back());
-    if (!f.gps) denied += (i + 1 < flight.size() ? flight[i + 1].t : r.end_time) - f.t;
+    const double span = (i + 1 < flight.size() ? flight[i + 1].t : r.end_time) - f.t;
+    (f.gps && f.gps_used ? err_gps : err_denied).push_back(err.back());
+    if (!f.gps || !f.gps_used) denied += span;
+    if (!f.gps) outage += span;
     if (inAny(s.gps_glitches, f.t)) err_glitch.push_back(err.back());
     err_v.push_back(std::abs(f.est_p.z() - f.p.z()));
     yaw.push_back(std::abs(wrapPi(f.est_yaw - f.yaw)) * kDeg);
@@ -415,6 +417,7 @@ Metrics runMetrics(const Scenario& s, const RunResult& r, const std::vector<Flig
   m["rmse_h_gps"] = metric(rms(err_gps));
   m["max_err"] = metric(largest(err));
   m["max_err_denied"] = metric(largest(err_denied));
+  m["gps_outage_time"] = std::round(outage * 1e9) / 1e9;
   m["gps_denied_time"] = std::round(denied * 1e9) / 1e9;
   m["max_err_glitch"] = metric(largest(err_glitch));
   m["max_err_v"] = metric(largest(err_v));

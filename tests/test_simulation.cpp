@@ -753,3 +753,34 @@ TEST(BackupYaw, NeedsGpsVelocity) {
   c.set("gnss_tight=1");
   EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error);
 }
+
+TEST(ExternalNavigation, RejectsBadPosesAndStopsOnStaleTracking) {
+  AgentSim flight(Scenario{}, 1);
+  NavState pose;
+  pose.p.x() = 4.;
+  EXPECT_THROW(flight.externalEstimate(.01, pose, 1., true), std::invalid_argument);
+  EXPECT_THROW(flight.externalEstimate(0., pose, -1., true), std::invalid_argument);
+  EXPECT_THROW(flight.externalEstimate(0., pose, 1., false), std::invalid_argument);
+  flight.externalEstimate(0., pose, .4, true);
+  EXPECT_THROW(flight.externalEstimate(0., pose, 1., true), std::invalid_argument);
+  while (flight.time() < .25) ASSERT_TRUE(flight.step());
+  EXPECT_DOUBLE_EQ(flight.navigation().state().p.x(), 4.);
+  EXPECT_NEAR(flight.navigation().cov()(0, 0), .16, 1e-8);
+  flight.externalEstimate(flight.time(), NavState{}, .2, false);
+  while (flight.step()) ASSERT_LT(flight.time(), .55);
+  EXPECT_EQ(flight.outcome(), "external_timeout");
+}
+
+TEST(IndoorNavigation, AnchorFailureAndSurveyValidation) {
+  Config c;
+  c.set("uwb_anchors=1 0 2");
+  c.set("uwb_failed=2");
+  EXPECT_THROW(Scenario::fromConfig(c), std::runtime_error);
+  c.set("uwb_failed=1");
+  c.set("uwb_survey_sigma=0.1");
+  c.set("duration=5");
+  const auto r = runScenario(Scenario::fromConfig(c), 1);
+  EXPECT_GT(r.uwb.attempted, 0);
+  EXPECT_EQ(r.uwb.attempted, r.uwb.dropped);
+  EXPECT_EQ(r.uwb.fused, 0);
+}
