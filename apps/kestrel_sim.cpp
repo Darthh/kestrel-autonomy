@@ -96,7 +96,7 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
     if (!write_log) discardOutput(out_dir / "telemetry.klog");
     if (!scenario.scene_vision && !scenario.wind.weather.enabled) discardOutput(out_dir / "environment.csv");
     if (!scenario.gnss_scene_visibility) discardOutput(out_dir / "gnss_visibility.csv");
-    if (!(scenario.lidar_motion_comp && scenario.onboard_map)) discardOutput(out_dir / "lidar_scan.csv");
+    if (!(scenario.lidar_motion_comp && (scenario.onboard_map || scenario.lidar_odometry))) discardOutput(out_dir / "lidar_scan.csv");
     if (!inputs.sensors) discardOutput(out_dir / "truth.tum");
     discardOutput(out_dir / "camera.csv");
   }
@@ -114,7 +114,7 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   std::ofstream gnss_log;
   if (scenario.gnss_scene_visibility) gnss_log = openOut(out_dir / "gnss_visibility.csv");
   std::ofstream lidar_log;
-  if (scenario.lidar_motion_comp && scenario.onboard_map) lidar_log = openOut(out_dir / "lidar_scan.csv");
+  if (scenario.lidar_motion_comp && (scenario.onboard_map || scenario.lidar_odometry)) lidar_log = openOut(out_dir / "lidar_scan.csv");
   AgentSim agent(scenario, seed, &telemetry, write_log ? &klog : nullptr);
   agent.setEnvironmentLog(environment.is_open() ? &environment : nullptr);
   agent.setGnssLog(gnss_log.is_open() ? &gnss_log : nullptr);
@@ -146,14 +146,14 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   closeOutput(events, out_dir / "events.csv");
   if (!result.camera.empty()) {
     std::ofstream camera = openOut(out_dir / "camera.csv");
-    camera << "t,tracks,used,vx,vy,vz,sx,sy,sz,tvx,tvy,tvz,water,turn,map_tried,map_en,map_ee\n";
+    camera << "t,tracks,used,vx,vy,vz,sx,sy,sz,tvx,tvy,tvz,water,turn,map_tried,map_en,map_ee,moving_used,flow_rejected\n";
     for (const CameraLook& look : result.camera) {
       const Vec3 none = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
       const Vec3 v = look.v.value_or(none), sigma = look.v ? look.sigma : none;
       const Vec2 map = look.map_error.value_or(none.head<2>());
       camera << look.t << ',' << look.tracks << ',' << look.used;
       for (const Vec3& row : {v, sigma, look.true_v}) camera << ',' << row.x() << ',' << row.y() << ',' << row.z();
-      camera << ',' << look.water << ',' << look.turn << ',' << look.map_tried << ',' << map.x() << ',' << map.y() << '\n';
+      camera << ',' << look.water << ',' << look.turn << ',' << look.map_tried << ',' << map.x() << ',' << map.y() << ',' << look.moving_used << ',' << look.moving_rejected << '\n';
     }
     closeOutput(camera, out_dir / "camera.csv");
   }
@@ -213,6 +213,11 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
             << (l.landed ? "true" : "false") << ", \"landed_at\": [" << l.landed_at.x() << ", " << l.landed_at.y()
             << "], \"max_swing_deg\": " << result.max_swing * 180.0 / 3.14159265358979323846
             << ", \"release_swing_deg\": " << result.release_swing * 180.0 / 3.14159265358979323846 << "}";
+  }
+  if (!scenario.uwb_anchors.empty()) {
+    const auto& u = result.uwb;
+    summary << ",\n  \"uwb\": {\"attempted\": " << u.attempted << ", \"dropped\": " << u.dropped
+            << ", \"blocked\": " << u.blocked << ", \"fused\": " << u.fused << "}";
   }
   if (result.jammer) {
     const FoundJammer& j = *result.jammer;

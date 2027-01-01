@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from . import euroc, recorded_imu as source, runner, validation
+from .sensor_profiles import SensorProfile
 
 # The four Studio sequences were already used in development. Pin both IMU and reference.
 HOLDOUT = {
@@ -141,19 +142,36 @@ def replay(binary, folder, measured, reference, seed, offset=None):
 
 
 def continuous_replay(binary: Path, folder: Path, imu: np.ndarray, gt: np.ndarray, *,
-                      vo: Path | None = None, seed: int = 1, mode: str = "coast") -> np.ndarray:
-    """Replay an entire sequence continuously with no periodic 5-second reference resets."""
+                      vo: Path | None = None, seed: int = 1, mode: str = "coast",
+                      profile: SensorProfile | None = None) -> np.ndarray:
+    """Continuous IMU and reference arrays in nanoseconds, as in the native EuRoC files."""
     check(imu, (7,))
     check(gt, (8, 11))
+    if gt.shape[1] == 8:
+        gt = gt.copy()
+        gt[:, 0] *= 1e-9
+        gt = velocity(gt)
+        check(gt, (11,))
+        gt[:, 0] = np.rint(gt[:, 0] * 1e9)
+        imu = imu[(imu[:, 0] >= gt[0, 0]) & (imu[:, 0] <= gt[-1, 0])]
+        check(imu, (7,))
     folder.mkdir(parents=True, exist_ok=True)
     for name, samples in (("imu", imu), ("groundtruth", gt)):
         np.savetxt(folder / f"{name}.csv", samples, delimiter=",", fmt="%.17g")
     cmd = [str(binary), str(folder), "--mode", mode, "--seed", str(seed), "--out", str(folder)]
+    if profile is not None:
+        if not profile.frozen or mode != "recorded":
+            raise ValueError("continuous calibration requires recorded mode and a frozen profile")
+        params = (profile.rate_hz, profile.accel_noise, profile.gyro_noise, profile.accel_bias_rw, profile.gyro_bias_rw,
+                  profile.clock_bias_s, profile.clock_drift_ppm, *profile.metadata.get("gyro_bias", [0, 0, 0]))
+        cmd.extend(["--calibration", " ".join("-1" if v is None else f"{v:.17g}" for v in params)])
     if vo is not None:
         cmd.extend(["--vo", str(vo)])
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, timeout=120)
     out_csv = folder / ("coast.csv" if mode == "coast" else "telemetry.csv")
-    return np.loadtxt(out_csv, skiprows=1, delimiter=",")
+    result = np.loadtxt(out_csv, skiprows=1, delimiter=",", ndmin=2)
+    check(result, (7,) if mode == "coast" else (23,))
+    return result
 
 
 def rms(values, axis=None):

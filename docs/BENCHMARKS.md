@@ -60,6 +60,18 @@ No simulator's autopilot flies here. The hover and the climb and descent get fix
 | Holding still as a 5 m/s wind starts, 15 s | 0.693 | 0.000 | 0.407 | 0.000 | 0.065 | 0.001 | 0.415 |
 <!-- /benchmark:physics -->
 
+The next comparison pairs Kestrel with each independent plant over the time they both flew. Positions in each recording are relative to its own starting point. The table measures disagreement between models. The results file also includes peak separation.
+
+<!-- benchmark:paired -->
+| RMS distance from Kestrel (m) | RotorPy | RotorPy, with inflow | Gazebo | Project AirSim |
+| --- | ---: | ---: | ---: | ---: |
+| Hover, 10 s | 0.006 | 0.004 | 0.006 | 0.140 |
+| Climb and descent, 10 s | 8.732 | 2.661 | 8.732 | 8.493 |
+| Step to 5 m/s, 12 s | 0.663 | 0.731 | 0.663 | 0.776 |
+| Figure eight, 60 s | 0.561 | 0.612 | 0.561 | 0.667 |
+| Holding still as a 5 m/s wind starts, 15 s | 0.693 | 0.757 | 0.693 | 0.805 |
+<!-- /benchmark:paired -->
+
 With RotorPy's rotors Kestrel is as close to the textbook as Gazebo is: within 4 mm on every flight. Lend it the inflow figure that "RotorPy, with inflow" has, and it needs the same 4.9 % more rotor speed to climb at 4 m/s. A [test](../tools/tests/test_simulator_benchmarks.py) flies both. So Kestrel solves the equations it is given as well as the others do, and what is left in its own column is its rotors.
 
 Three things explain nearly all of that column and the others:

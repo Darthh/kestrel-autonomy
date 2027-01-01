@@ -29,7 +29,12 @@ struct CameDown {
 };
 
 // One camera frame of camera_flight, and what came of it, beside the truth.
+struct UwbCounts {
+  int attempted = 0, dropped = 0, blocked = 0, fused = 0;
+};
+
 struct CameraLook {
+  int moving_used = 0, moving_rejected = 0;
   double t = 0.0;
   int tracks = 0, used = 0;                 // corners followed from the frame before, and those that fit one motion
   std::optional<Vec3> v;                    // m/s, body frame, the velocity they gave
@@ -67,6 +72,7 @@ struct RunResult {
   SlungLoad load;              // a slung load's final state (mass 0: none)
   double max_swing = 0.0;      // rad, worst cable angle in flight while carrying
   double release_swing = -1.0; // rad, at the release; < 0: never released
+  UwbCounts uwb;
   std::vector<CameraLook> camera;  // camera_flight: every frame
   PacketCounts vo_packets;         // populated when timing_model is enabled
   std::optional<FoundJammer> jammer;  // gps_jammers_known = 0: where the drone believes the jammer to be, at the end
@@ -80,11 +86,12 @@ struct FlightSample {
   double yaw = 0.0, est_yaw = 0.0;
   Vec2 wind = Vec2::Zero(), est_wind = Vec2::Zero();
   double battery = 100.0;
-  bool gps = true;
+  bool gps = true, gps_used = true;
 };
 
 // When each aid last corrected the estimate, s (< 0: never), and why the map camera's last picture did not.
 struct Aids {
+  double gps = -1.0, uwb = -1.0;
   double vo = -1.0, flow = -1.0, terrain = -1.0, terrain_tried = -1.0, map = -1.0;
   std::string map_reason;
 };
@@ -115,6 +122,7 @@ struct LidarReturn {
 // navigation program (ros2/). Never the truth. Times are seconds of the flight.
 struct SensorTap {
   std::function<void(double, const ImuSample&)> imu;                 // the middle of the interval that the sample is the mean of
+  std::function<void(double, const Vec3&)> velocity;                // camera velocity in body coordinates at device time
   std::function<void(double, const GreyImage&)> frame;               // camera_flight: when the middle row is exposed
   std::function<void(double, const std::vector<LidarReturn>&)> turn;  // onboard_map or lidar_odometry: the end of the turn
 };
@@ -148,6 +156,8 @@ class AgentSim {
   void setEnvironmentLog(std::ostream* output);
   void setGnssLog(std::ostream* output);  // scoring only: per-satellite visibility rows
   void setLidarLog(std::ostream* output); // scoring/analysis: per-firing ring, rel_time, range, valid
+  // Start at t=0 and refresh at least twice a second. Guidance never falls back to the built-in estimator.
+  void externalEstimate(double stamp, const NavState& estimate, double sigma, bool healthy);
   void setSensorTap(SensorTap tap);       // changes nothing about the flight; a copy of the run has none
   void recordSamples(std::vector<FlightSample>* samples);  // appended to at 10 Hz, as the telemetry is
   bool step();  // false once the run is over: mission finished, diverged or out of time

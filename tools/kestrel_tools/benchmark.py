@@ -56,7 +56,7 @@ def _classify_outcome(run: runner.Run) -> str:
         return "safe_return"
     if outcome == "crashed":
         return "collision"
-    if outcome == "diverged":
+    if outcome in ("diverged", "external_timeout"):
         return "tracking_loss"
     if outcome == "emergency_land":
         return "emergency_land"
@@ -109,6 +109,10 @@ def score_run(run: runner.Run, *, recovery_tol_m: float = 5.0, recovery_dwell_s:
         "peak_memory_mb": peak_mem_mb,
         "real_time_factor": float(end_t / wall_s) if wall_s > 0.0 else None,
     }
+    total = run.summary.get("waypoints_total", len(run.summary.get("waypoints", [])))
+    reached = run.summary.get("waypoints_reached", sum(e["kind"] == "waypoint" for e in run.events))
+    out["waypoint_coverage"] = min(1., reached / total) if total else None
+    out["landing_error_m"] = run.summary.get("landing_error") if out["outcome"] in ("completed", "safe_return") else None
     if "ship" in run.summary:
         ship = run.summary["ship"]
         out.update(
@@ -160,6 +164,17 @@ class BenchmarkResult:
             oob = f"{s['time_outside_bound_s']['mean']:.2f}" if s["time_outside_bound_s"]["mean"] is not None else "n/a"
             status = s["status"] + (f" ({s['failed_runs']} failed)" if s["failed_runs"] else "")
             lines.append(f"| {name} | {status} | {s['total_runs']} | {s['outcomes'].get('completed', 0)}/{s['total_runs']} | {ate} | {ep} | {oob} |")
+        if any(s["replay_coverage"]["n"] for s in self.summary.values()):
+            lines.extend(["", "## Shared replay and independent flights", "",
+                          "| Estimator | Replay RMS (m) | Replay coverage | Waypoints reached | Time beyond tolerance (s) | Landing error (m) |",
+                          "| --- | ---: | ---: | ---: | ---: | ---: |"])
+            for name, s in self.summary.items():
+                values = []
+                for field in ("replay_rmse_m", "replay_coverage", "waypoint_coverage", "time_without_valid_s", "landing_error_m"):
+                    value = s[field]["mean"]
+                    fmt = ".1%" if field.endswith("coverage") else ".2f"
+                    values.append("n/a" if value is None else format(value, fmt))
+                lines.append(f"| {name} | " + " | ".join(values) + " |")
         (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         return out
 
@@ -197,6 +212,16 @@ class Benchmark:
         self.overrides = overrides
         self.sensor_samples = sensor_samples
         self._estimators: list[tuple[str, Callable | None]] = []
+        self._controllers: dict[str, Callable] = {}
+
+    def add_controller(self, name: str, factory: Callable) -> "Benchmark":
+        """Each factory(home_ned) builds a fresh estimator for replay and again for flight."""
+        if self.track != "closed_loop" or not self.initial_pose_supplied or self.gps_available:
+            raise ValueError("controllers require a GPS-denied closed loop and a surveyed launch pad")
+        if name in BUILTIN_FILTERS or any(n == name for n, _ in self._estimators) or not callable(factory):
+            raise ValueError("provide a unique controller name and a callable factory")
+        self._controllers[name] = factory
+        return self.add_estimator(name)
 
     def add_estimator(self, name: str, adapter: Callable[[Path, Path], dict] | None = None) -> "Benchmark":
         self._estimators.append((name, adapter))
@@ -256,14 +281,23 @@ class Benchmark:
                     replay_packets[seed] = (mcap_path, scoring_path)
                 return replay_packets[seed]
 
+            recordings = {}
             for name, adapter in self._estimators:
-                if name not in BUILTIN_FILTERS and adapter is None:
+                if name not in BUILTIN_FILTERS and name not in self._controllers and adapter is None:
                     missing = f"external estimator '{name}' binary not installed" if shutil.which(name) is None else f"provide an adapter callable for '{name}'"
                     rows.append({"estimator": name, "seed": None, "status": "unavailable", "outcome": "unavailable", "reason": missing})
                     continue
                 for seed in self.seeds:
                     try:
-                        if adapter is not None:
+                        if name in self._controllers:
+                            from . import closed_loop
+                            cfg = runner.scenario_config(self.resolved, tuple(base_ov))
+                            runner._decode_photo(self.resolved, tuple(base_ov))
+                            if seed not in recordings:
+                                recordings[seed] = closed_loop.record(cfg, seed)
+                            result = closed_loop.evaluate(self.resolved, cfg, seed, self._controllers[name], recordings[seed],
+                                                          self.recovery_tol_m, self.recovery_dwell_s)
+                        elif adapter is not None:
                             result = dict(adapter(*packet(seed)))
                         else:
                             run, wall, peak = self._fly(sim, seed, tmp_path / name / str(seed), (*base_ov, f"filter={BUILTIN_FILTERS[name]}"))
@@ -287,6 +321,8 @@ class Benchmark:
                 "total_runs": len(ok_rows),
                 "failed_runs": failed,
                 "outcomes": outcomes,
+                **{key: _mean_ci95([r.get(key) for r in ok_rows]) for key in
+                   ("replay_rmse_m", "replay_coverage", "waypoint_coverage", "landing_error_m", "time_without_valid_s")},
                 "ate_rmse_m": _mean_ci95([r.get("ate_rmse_m") for r in ok_rows]),
                 "endpoint_error_m": _mean_ci95([r.get("endpoint_error_m") for r in ok_rows]),
                 "time_outside_bound_s": _mean_ci95([r.get("time_outside_bound_s") for r in ok_rows]),
@@ -331,7 +367,11 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as e:
         parser.error(str(e))
     for name in (n.strip() for n in args.estimators.split(",") if n.strip()):
-        suite.add_estimator(name)
+        if name == "visual_inertial":
+            from .closed_loop import VisualInertial
+            suite.add_controller(name, VisualInertial)
+        else:
+            suite.add_estimator(name)
     result = suite.run()
     out = result.generate_report(args.out)
     print(f"wrote {out / 'benchmark.json'} and {out / 'report.md'}")

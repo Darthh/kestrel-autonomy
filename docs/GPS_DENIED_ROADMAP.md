@@ -1,11 +1,8 @@
 # GPS-Denied Simulation Roadmap Implementation
 
-The simulator features of the four releases sit behind opt-in switches, so existing scenarios and seeds reproduce identically. Some parts are library code that no scenario, program or page uses yet; only their tests run them:
+The [three navigation releases](NAVIGATION_STUDIES.md) connect the research tools below to flight, replay and scoring. The new models are opt-in. GPS usage and denial metrics now follow accepted updates in all scenarios. Recompute older results before comparing them with new scores.
 
-- `src/slam.cpp` (visual-inertial mapping), `selectRoute()` in `src/planner.cpp` and `CubicBSpline3` in `src/trajectory.cpp`
-- `multiConstellation()`, `ionoFreeRange()`, `araimHpl()` and `specularReflectionDelay()` in `src/gnss.cpp`
-- `rosetteBeam()` and `lidarDropoutProb()` in `src/sensor_models.cpp`
-- the Python modules listed under Releases 3 and 4
+Remaining library helpers include `CubicBSpline3`, `multiConstellation()`, `ionoFreeRange()`, `araimHpl()` and `rosetteBeam()`.
 
 ## Release 1 — Simulation Realism (PR #177)
 - **GNSS solver conditioning** (`src/gnss.cpp`): `ColPivHouseholderQR` rank/condition check (`<= 1e6`) rejects degenerate geometries before residual tests with finite state and infinite `threshold`/`hpl`.
@@ -16,9 +13,9 @@ The simulator features of the four releases sit behind opt-in switches, so exist
 
 ## Release 2 — Navigation Capabilities (PR #178)
 - **PX4 external vision**: `visionQuality()` and `FrameJumpTracker` (`reset_counter`) replace constant `quality = 100` in `ros2/kestrel_ros/src/px4_bridge_node.cpp` (with `vision_mode = external`); `benchmarks/px4_gazebo.py` accepts `--lens-cover`, `--stale-window`, and `--relocalize-at`.
-- **Visual-inertial mapping**, library only (`include/kestrel/slam.hpp`, `src/slam.cpp`): `ImuPreintegrator`, `rejectMovingPoints`, `KeyframeIndex` (multi-map relocalization confidence), SE(2) `optimizePoseGraph`, `optimizeLocalBundle`, `evaluateGlobalBundle`, `CameraCalib`, and `saveMap`/`loadMap`.
+- **Visual-inertial mapping** (`include/kestrel/slam.hpp`, `src/slam.cpp`): `ImuPreintegrator`, `rejectMovingPoints` (used with `reject_moving = 1`), `KeyframeIndex` (multi-map relocalization confidence), SE(2) `optimizePoseGraph`, `optimizeLocalBundle`, `evaluateGlobalBundle`, `CameraCalib`, and `saveMap`/`loadMap`.
 - **LiDAR motion compensation** (`lidar_motion_comp = 1`): interpolates firing poses across sweeps and writes `lidar_scan.csv` (`t,ring,rel_time_s,range_m,valid,wx,wy,wz`).
-- **Uncertainty-aware routing**: `selectRoute()`, library only, scores length, uncertainty, texture, sky visibility, sensor health, and battery; `nav_aware_routing = 1` routes around planner-known `map_featureless` zones.
+- **Uncertainty-aware routing**: `selectRoute()` in mode 2 scores length, uncertainty, texture, sky visibility, sensor health, and battery; `nav_aware_routing = 1` routes around planner-known `map_featureless` zones.
 - **Maritime extension**: `ship_turn_rate`, `deck_broadcast_drop`, `deck_glare_prob`, and `deck_relative_error`, `broadcast_drops`, `glare_misses`, `fixes_refused`, and `battery_on_return` in `summary.json`.
 - **Ten test environments**: `scenarios/env_{parking_garage,railway_tunnel,warehouse,dense_forest,high_rise,offshore_platform,coastal_fog,mountain_canyon,snow_landscape,industrial_night}.cfg`.
 
@@ -28,9 +25,9 @@ The simulator features of the four releases sit behind opt-in switches, so exist
 - **Continuous replay**: `recordings.continuous_replay()` replays full sequences without 5-second reference resets (preserving `imu-coast-v1`).
 - **Failure search**: `kestrel_study falsify` ([searching an envelope](REFERENCE.md#finding-failures)) and `python -m kestrel_tools.combos` ([combinations of faults](REFERENCE.md#combinations-of-faults)).
 - **Benchmark SDK**: `python -m kestrel_tools.benchmark --scenario urban_canyon --seeds 30 --out runs/benchmark` (or import `Benchmark` from `kestrel_tools.benchmark`). GPS stays off for the whole flight unless `--gps-available` is given. The `sensor_replay` track, for external estimators with an adapter, works from Python only: `Benchmark(track="sensor_replay", sensor_samples=...)` takes a function that returns the raw samples of a run. Other navigation programs run on whole recordings, pictures and lidar included, in the [scoreboard](SCOREBOARD.md).
-- **Library code that no command uses**, only its tests and whoever imports it from `kestrel_tools`: `allan_variance`, `calibration`, `clock_analysis`, `sensor_profiles`, `noise_identification` and `profile_library` (IMU noise from a still log), `gnss_ingest` (RINEX 3, Android GnssLogger and UrbanNav files), `external_adapters` (runs an external estimator for `Benchmark`), `difficulty` (how hard a scenario's scene is) and `renderer_bridge` (camera velocities from an external renderer).
+- **Library code that no command uses**, only its tests and whoever imports it from `kestrel_tools`: `noise_identification` and `profile_library` (IMU noise from a still log), `external_adapters` (runs an external estimator for `Benchmark`), `difficulty` (how hard a scenario's scene is) and `renderer_bridge` (camera velocities from an external renderer).
 
-## External Dependencies Not Run Locally
+## Additional external dependencies
 - ROS 2 / `px4_msgs` compilation of `px4_bridge_node.cpp` and Docker Gazebo flights (`benchmarks/px4_gazebo.py`).
 - External estimator binaries (`openvins`, `vins_fusion`), which report `status = "unavailable"` until installed with an adapter.
 - External datasets (EuRoC, NTNU, UrbanNav) and full 30+ seed benchmark campaigns.

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "kestrel/nav.hpp"
@@ -76,6 +77,7 @@ double araimHpl(const std::vector<Satellite>& sats, double sigma, double p_sat =
 // Geometric single-bounce specular wall reflection excess path length (m) for a satellite ray
 // from `rx` toward unit `los`, or NaN if no building wall produces a valid unobstructed bounce.
 class Buildings;
-double specularReflectionDelay(const Buildings& buildings, const Vec3& rx, const Vec3& los, double max_range = 300.0);
+double specularReflectionDelay(const Buildings& buildings, const Vec3& rx, const Vec3& los, double max_range = 300.0,
+                               const std::function<bool(const Vec3&, const Vec3&, double)>& clear = {});
 
 }  // namespace kestrel
