@@ -1,4 +1,4 @@
-"""Build Florida Sim, the KestrelBeam map from Homestead in Florida to Havana in Cuba: 248 km east to west and 296 km north to south.
+"""Build Florida Sim, the KestrelBeam map from Miami in Florida to Havana in Cuba: 280 km east to west and 336 km north to south.
 
 Run python tools/build_florida.py DIRECTORY [STAGE ...] to cache the source data in DIRECTORY: about 2 GB, and 175 GB of rasters, which can go afterwards. It
 takes about an hour. Nearly all of the map is sea, so only the tiles where people live get files of their own, and the land is worked
@@ -39,19 +39,23 @@ from build_beam_city import PLANETARY, PX, SEA, SOFTER, TILE
 
 ROOT = city.DEST
 DEST = ROOT / "florida"
-MIDDLE = (24.275, -81.365)      # latitude and longitude
-WIDE, HIGH = 248000, 296000     # m
+ORIGIN = (24.275, -81.365)      # latitude and longitude of the projection's
+EAST = -16000                   # m from there to the middle of the map, which once reached less far west
+WIDE, HIGH = 280000, 336000     # m
 COLS, ROWS = WIDE // TILE, HIGH // TILE
 WIDTHS = np.array((4, 1, 2, 3, 4, 3, 4, 2, 3))  # words of a record in each of city.SECTIONS
 SIDE = 8                        # tiles on each side of the squares that are worked through
+TOP = 4                         # rows of tiles of the first squares that lie north of the map
+TOGETHER = 2                    # tiles on each side of a detail file: Cloudflare takes 20,000 files for the whole site
 MARGIN = 20000                  # m of sea and land round the map, in one coarse photo
 STEP = 200                      # m between the points of the coarse ground
+RIM = 400                       # m between those of the land round the map
 STRAIT = -40000                 # m north of the middle: Florida lies beyond this line, and Cuba on this side
 FEW, MANY, SHARP = 20, 250, 150  # buildings that make a tile worth files of its own, in Florida and in Cuba, and a sharp photo
 # South, west, north and east of two places in Cuba with more to see than their number of houses says, and how many are enough there.
 CLOSER = [(23.115, -81.33, 23.22, -81.10, 20), (23.03, -82.52, 23.19, -82.22, 80)]  # Varadero, and Havana to its edges
 HARBOR = (23.112, -82.3535, 23.1475, -82.311)  # south, west, north and east of Havana's, behind its narrow mouth
-BOX = (-82.9, 22.65, -79.85, 25.85)
+BOX = (-83.25, 22.45, -79.85, 26.05)
 GOOGLE = "https://storage.googleapis.com/open-buildings-temporal-data/"
 EXTRACTS = ("https://download.geofabrik.de/north-america/us/florida-latest.osm.pbf", "https://download.geofabrik.de/central-america/cuba-latest.osm.pbf")
 # Bridges that rise for boats: where, how high the road runs there and what the map's data does not say, in metres.
@@ -61,14 +65,20 @@ HUMPS = [(24.7000, -81.1690, 21.5), (25.1846, -80.3893, 21.5), (25.2885, -80.379
 
 def around(east, north):
     """A map projection whose origin lies so many metres from the middle of the map."""
-    return f"+proj=tmerc +lat_0={MIDDLE[0]} +lon_0={MIDDLE[1]} +k=1 +x_0={-east} +y_0={-north} +ellps=GRS80 +units=m +no_defs"
+    return f"+proj=tmerc +lat_0={ORIGIN[0]} +lon_0={ORIGIN[1]} +k=1 +x_0={-east - EAST} +y_0={-north} +ellps=GRS80 +units=m +no_defs"
+
+
+def corner(square):
+    """Metres east and north of the middle of the map to the north-west corner of a square."""
+    return square[1] * SIDE * TILE - WIDE / 2, HIGH / 2 - (square[0] * SIDE - TOP) * TILE
 
 
 def aim(cache, square=None):
     """Turn the modules that built San Diego to one square of this map, (row, column), or to its middle."""
     if square:
         row, col = square
-        city.MAP = around((col + 0.5) * SIDE * TILE - WIDE / 2, HIGH / 2 - (row + 0.5) * SIDE * TILE)
+        west, north = corner(square)
+        city.MAP = around(west + SIDE * TILE / 2, north - SIDE * TILE / 2)
         city.NAME, city.CACHE = f"square-{row:02}{col:02}", cache / f"square-{row:02}{col:02}"
         city.CACHE.mkdir(parents=True, exist_ok=True)
         city.WIDTH = city.HEIGHT = detail.WIDTH = detail.HEIGHT = SIDE * TILE
@@ -240,12 +250,21 @@ def sea(cache):
 
 def squares(cache):
     """The squares with tiles that get files of their own."""
-    found = np.isin(kinds(cache), (1, 2)).reshape(ROWS // SIDE, SIDE, COLS // SIDE, SIDE).any(axis=(1, 3))
+    found = np.pad(np.isin(kinds(cache), (1, 2)), ((TOP, -(ROWS + TOP) % SIDE), (0, 0))).reshape(-1, SIDE, COLS // SIDE, SIDE).any(axis=(1, 3))
     return [(int(row), int(col)) for row, col in np.argwhere(found)]
 
 
+def own(cache, square):
+    """The tiles of a square that get files of their own: row and column in the square and on the map, and their kind."""
+    found = kinds(cache)
+    for r, c in np.ndindex(SIDE, SIDE):
+        at = square[0] * SIDE - TOP + r, square[1] * SIDE + c
+        if 0 <= at[0] < ROWS and found[at] in (1, 2):
+            yield (r, c), at, found[at]
+
+
 def cuban(square):
-    return HIGH / 2 - (square[0] + 0.5) * SIDE * TILE < STRAIT
+    return corner(square)[1] - SIDE * TILE / 2 < STRAIT
 
 
 def search(collection, box, when=None, **query):
@@ -266,7 +285,7 @@ def search(collection, box, when=None, **query):
 @once("naip.pkl")
 def naip(cache):
     """The aerial photos of Florida, the newest first: (number, outline in degrees)."""
-    west, south, east, north = -82.0, 24.35, -80.0, 25.7
+    west, south, east, north = -83.0, 24.35, -80.0, 25.9
     return [(item["id"], shapely.geometry.shape(item["geometry"])) for when in ("2025-01-01/2026-12-31", "2021-06-01/2023-12-31")
             for item in search("naip", (west, south, east, north), when)]
 
@@ -355,6 +374,7 @@ def passes(cache, chosen, box, show):
     size = round((box[2] - box[0]) / 500), round((box[3] - box[1]) / 500)
     x, y = np.meshgrid(np.linspace(box[0], box[2], size[0]), np.linspace(box[3], box[1], size[1]))
     wet = wet_at(cache, box, size) > 0
+    x = x + EAST
     strait = wet & (y > np.where(x < 5000, -117000, -98000)) & (y < 12000 + 0.25 * np.maximum(x, 0)) & (x < 60000)  # clear of reefs and banks
     with ThreadPoolExecutor(8) as pool:
         parts = [None if part is None else np.moveaxis(part, 0, 2).astype(float) for part in pool.map(show, chosen, itertools.repeat(size))]
@@ -514,7 +534,8 @@ def relief(cache, square):
     city.shores()
     n = size * 2 // 5
     if cuban(square):
-        x, y = np.meshgrid((np.arange(n) + 0.5) * 2.5 + square[1] * size - WIDE / 2, HIGH / 2 - square[0] * size - (np.arange(n) + 0.5) * 2.5)
+        west, north = corner(square)
+        x, y = np.meshgrid(west + (np.arange(n) + 0.5) * 2.5, north - (np.arange(n) + 0.5) * 2.5)
         dem = cuban_heights(cache, x, y)
     else:
         dem = city.elevation((-size / 2, -size / 2, size / 2, size / 2), (n, n)).astype(np.float32)
@@ -540,12 +561,13 @@ def bridges(cache):
     have = set(squares(cache))
 
     def ground(x, y):
-        square = int((HIGH / 2 - y) // (SIDE * TILE)), int((x + WIDE / 2) // (SIDE * TILE))
+        down, right = HIGH / 2 + TOP * TILE - y, x + WIDE / 2
+        square = int(down // (SIDE * TILE)), int(right // (SIDE * TILE))
         if square not in have:
             return 1.0 if y > STRAIT else float(cuban_heights(cache, [[x]], [[y]])[0, 0])
         if square not in grounds:
             grounds[square] = np.load(cache / f"square-{square[0]:02}{square[1]:02}" / "ground.npy", mmap_mode="r")
-        return float(grounds[square][int((HIGH / 2 - y) % (SIDE * TILE)), int((x + WIDE / 2) % (SIDE * TILE))])
+        return float(grounds[square][int(down % (SIDE * TILE)), int(right % (SIDE * TILE))])
     mask, humps, found = sea(cache), [(*place(lat, lon), high) for lat, lon, high in HUMPS], []
     for line in shapely.get_parts(shapely.line_merge(shapely.union_all(lines))):
         long = line.length
@@ -641,8 +663,7 @@ def paint(cache, square):
     drawn over it."""
     row, col = square
     rng, size, side = np.random.default_rng(row * 100 + col), SIDE * PX, SIDE * 100
-    y0, x0 = round((HIGH / 2 - CUBA[3]) / 10), 0
-    top, left = row * side - y0, col * side - x0
+    top, left = round((CUBA[3] - corner(square)[1]) / 10), col * side
     base, water = cuba(cache), np.array(city.raster("water"))
     rows, cols = (np.clip(np.arange(start - 2, start + side + 2), 0, most - 1) for start, most in ((top, base.shape[0]), (left, base.shape[1])))
     part = toned(cache, base[np.ix_(rows, cols)], np.pad(cv2.resize(water.astype(np.float32), (side, side), interpolation=cv2.INTER_AREA), 2, mode="edge"))
@@ -732,15 +753,12 @@ def palms(woods, share, seed):
 def square_photo(cache, square):
     """The photo of a square, tile by tile, with the water far from the shore as the satellite saw it."""
     picture = city.raster("photo", new=True)
-    row, col = square
-    found = kinds(cache)[row * SIDE:(row + 1) * SIDE, col * SIDE:(col + 1) * SIDE]
     if cuban(square):
         picture[:] = paint(cache, square)
         return
     red = city.raster("infrared", new=True)
     wide, water = overview(cache), sea(cache)
-    for r, c in np.argwhere(np.isin(found, (1, 2))):
-        at = row * SIDE + r, col * SIDE + c
+    for (r, c), at, _ in own(cache, square):
         name = f"{at[0]:03}{at[1]:03}"
         tile = SOFTER[aerial(cache, name, tile_box(*at), PX)]
         near = SOFTER[aerial(cache, name + "-red", tile_box(*at), 1000, "4,1,2")]
@@ -788,9 +806,8 @@ def build(cache, square, pictures=True):
         square_photo(cache, square)
     top, size = city.raster("top", new=True), SIDE * TILE
     top[:] = np.nan
-    corner = np.array([square[1] * size - WIDE / 2, HIGH / 2 - square[0] * size])
     for line in bridges(cache):
-        xy = (line[:, :2] - corner) * (1, -1)
+        xy = (line[:, :2] - corner(square)) * (1, -1)
         if (xy.max(0) > 0).all() and (xy.min(0) < size).all():
             for a, b, p, q in zip(xy, xy[1:], line[:, 2], line[1:, 2]):
                 if (np.maximum(a, b) > -30).all() and (np.minimum(a, b) < size + 30).all():
@@ -827,18 +844,16 @@ def digits(row, col):
 
 def save_photos(cache, square):
     """The photos of a square's tiles, under their names on the whole map."""
-    picture, found = city.raster("photo"), kinds(cache)
+    picture = city.raster("photo")
 
-    def save(place_):
-        r, c = place_
-        at = square[0] * SIDE + r, square[1] * SIDE + c
-        if found[at] in (1, 2):
-            image = Image.fromarray(np.array(picture[r * PX:(r + 1) * PX, c * PX:(c + 1) * PX]))
-            if found[at] == 2:
-                image.save(DEST / f"photo-{digits(*at)}.avif", quality=42, speed=5, max_threads=1)
-            image.resize((PX // 2, PX // 2), Image.Resampling.LANCZOS).save(DEST / f"far-{digits(*at)}.avif", quality=46, speed=5, max_threads=1)
+    def save(tile):
+        (r, c), at, kind = tile
+        image = Image.fromarray(np.array(picture[r * PX:(r + 1) * PX, c * PX:(c + 1) * PX]))
+        if kind == 2:
+            image.save(DEST / f"photo-{digits(*at)}.avif", quality=42, speed=5, max_threads=1)
+        image.resize((PX // 2, PX // 2), Image.Resampling.LANCZOS).save(DEST / f"far-{digits(*at)}.avif", quality=46, speed=5, max_threads=1)
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(save, np.ndindex(SIDE, SIDE)))
+        list(pool.map(save, own(cache, square)))
 
 
 def work(cache, squares_, pictures=True, workers=8):
@@ -854,8 +869,9 @@ def work(cache, squares_, pictures=True, workers=8):
 # The whole map.
 
 def dressed(cache, square):
-    """The detail files of a square's tiles, with balconies, porches and all that beam_dress.py adds. Returns how many things it added."""
-    found, folder, more = kinds(cache), cache / "out" / f"square-{square[0]:02}{square[1]:02}", 0
+    """The detail files of a square's tiles, with balconies, porches and all that beam_dress.py adds. Returns how many things it added. A file
+    holds the 32-bit sizes of TOGETHER x TOGETHER tiles, 0 for one without, and then those tiles."""
+    files, folder, more = {}, cache / "out" / f"square-{square[0]:02}{square[1]:02}", 0
     raw = zlib.decompress((folder / "city.bin").read_bytes())
     count, wide, towers = int(np.frombuffer(raw, "<u4", 1)[0]), 2 + len(city.SECTIONS), {}
     head = np.frombuffer(raw, "<u4", count * wide, 4).reshape(count, wide)
@@ -867,13 +883,13 @@ def dressed(cache, square):
         for ring, *rest in beam_dress.buildings(words[:a].reshape(-1, 4), words[a:b], words[b:c].reshape(-1, 2), (col + 0.5) * side, (row + 0.5) * side, 2 * side):
             c_, r_ = np.clip(ring.mean(0) // TILE, 0, SIDE - 1).astype(int)
             towers.setdefault((r_, c_), []).append((ring - (np.array([c_, r_]) + 0.5) * TILE, *rest))
-    for r, c in np.ndindex(SIDE, SIDE):
-        at = square[0] * SIDE + r, square[1] * SIDE + c
-        if found[at] in (1, 2):
-            block, plain = ((folder / f"{kind}-{r:02}{c:02}.bin").read_bytes() for kind in ("block", "detail"))
-            tile = beam_dress.Tile(block, plain, HIGH / 2 - (at[0] + 0.5) * TILE, towers.get((r, c), ()), at[0] * 1000 + at[1])
-            (DEST / f"detail-{digits(*at)}.bin").write_bytes(tile.dress())
-            more += len(tile.found)
+    for (r, c), at, _ in own(cache, square):
+        block, plain = ((folder / f"{kind}-{r:02}{c:02}.bin").read_bytes() for kind in ("block", "detail"))
+        tile = beam_dress.Tile(block, plain, HIGH / 2 - (at[0] + 0.5) * TILE, towers.get((r, c), ()), at[0] * 1000 + at[1])
+        files.setdefault((at[0] // TOGETHER, at[1] // TOGETHER), [b""] * TOGETHER ** 2)[at[0] % TOGETHER * TOGETHER + at[1] % TOGETHER] = tile.dress()
+        more += len(tile.found)
+    for at, tiles in files.items():
+        (DEST / f"detail-{digits(*at)}.bin").write_bytes(np.array([len(tile) for tile in tiles], "<u4").tobytes() + b"".join(tiles))
     return more
 
 
@@ -893,31 +909,33 @@ def merge(cache):
     dress(cache, squares(cache))
     for square in squares(cache):
         name = f"square-{square[0]:02}{square[1]:02}"
-        for r, c in np.ndindex(SIDE, SIDE):
-            at = square[0] * SIDE + r, square[1] * SIDE + c
-            if found[at] in (1, 2):
-                shutil.copyfile(out / name / f"block-{r:02}{c:02}.bin", DEST / f"block-{digits(*at)}.bin")
+        for (r, c), at, _ in own(cache, square):
+            shutil.copyfile(out / name / f"block-{r:02}{c:02}.bin", DEST / f"block-{digits(*at)}.bin")
         raw = zlib.decompress((out / name / "city.bin").read_bytes())
         count = int(np.frombuffer(raw, "<u4", 1)[0])
         head = np.frombuffer(raw, "<u4", count * wide, 4).reshape(count, wide).copy()
         at = 4 + head.nbytes
         for one in head:
             size = int(one[2:] @ WIDTHS) * 2
-            one[0] += square[1] * SIDE // city.DISTRICT
-            one[1] += square[0] * SIDE // city.DISTRICT
-            heads.append(one)
-            bodies.append(raw[at:at + size])
+            row = int(one[1]) + (square[0] * SIDE - TOP) // city.DISTRICT
+            if 0 <= row < ROWS // city.DISTRICT:
+                one[0] += square[1] * SIDE // city.DISTRICT
+                one[1] = row
+                heads.append(one)
+                bodies.append(raw[at:at + size])
             at += size
         assert at == len(raw)
         meta = json.loads((out / name / "site.json").read_text())
         low, high = min(low, meta["minM"]), max(high, meta["maxM"])
-        east, north = (square[1] + 0.5) * SIDE * TILE - WIDE / 2, HIGH / 2 - (square[0] + 0.5) * SIDE * TILE
-        models += [m.moved(east, north) for m in pickle.loads((cache / name / "models.pkl").read_bytes())]
+        west, north = corner(square)
+        moved = [m.moved(west + SIDE * TILE / 2, north - SIDE * TILE / 2) for m in pickle.loads((cache / name / "models.pkl").read_bytes())]
+        models += [m for m in moved if abs(m.middle()[1]) < HIGH / 2]
     (DEST / "city.bin").write_bytes(zlib.compress(np.uint32(len(heads)).tobytes() + np.array(heads, "<u4").tobytes() + b"".join(bodies), 9))
     (DEST / "landmarks.bin").write_bytes(beam_landmarks.kit.pack(models))
     ground = coarse(cache)
     ground.astype("<i2").tofile(DEST / "height.i16")
-    meta = dict(base=list(MIDDLE), size=[WIDE, HIGH], up=0, minM=low, maxM=max(high, int(ground.max() // 10 + 1)), step=STEP, kinds=["".join(map(str, row)) for row in found])
+    (lon,), (lat,) = city.convert(around(0, 0), [0], [0], "EPSG:4326")
+    meta = dict(base=[round(lat, 9), round(lon, 9)], meridian=ORIGIN[1], size=[WIDE, HIGH], up=0, minM=low, maxM=max(high, int(ground.max() // 10 + 1)), step=STEP, together=TOGETHER, kinds=["".join(map(str, row)) for row in found])
     (DEST / "site.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(f"{len(heads)} parts of the skyline, {len(models)} models, tiles {np.bincount(found.ravel())}")
 
@@ -968,8 +986,9 @@ def coarse(cache):
     found[south] = cuban_heights(cache, x[south], y[south])
     for square in squares(cache):  # where a tile brings ground of its own, both agree
         ground = np.load(cache / f"square-{square[0]:02}{square[1]:02}" / "ground.npy", mmap_mode="r")
-        n = SIDE * TILE // STEP
-        found[square[0] * n:(square[0] + 1) * n, square[1] * n:(square[1] + 1) * n] = ground[::STEP, ::STEP]
+        n, top = SIDE * TILE // STEP, (square[0] * SIDE - TOP) * TILE // STEP
+        here = slice(max(top, 0), min(top + n, rows))
+        found[here, square[1] * n:(square[1] + 1) * n] = ground[::STEP, ::STEP][here.start - top:here.stop - top]
     mask = sea(cache)
     at = np.clip((HIGH / 2 - y) // 20, 0, len(mask) - 1).astype(int), np.clip((x + WIDE / 2) // 20, 0, mask.shape[1] - 1).astype(int)
     found = np.where((mask[at] > 0) & (found < 4), 0, np.maximum(found, 0.3))
@@ -1033,8 +1052,8 @@ def photos_from_afar(cache):
     Image.fromarray(np.rint(cv2.resize(water * 255, (whole.width // 4, whole.height // 4), interpolation=cv2.INTER_AREA)).astype(np.uint8)).save(rim / "water.png", optimize=True)
     width, height = WIDE + 2 * MARGIN, HIGH + 2 * MARGIN
     # No survey is needed for land that only shows in the haze: it lies a little over the sea.
-    np.rint(cv2.resize((water < 0.5).astype(np.float32), (width // 300 + 1, height // 300 + 1), interpolation=cv2.INTER_AREA) * 15).astype("<i2").tofile(rim / "height.i16")
-    (rim / "site.json").write_text(json.dumps(dict(size=[width, height])) + "\n", encoding="utf-8", newline="\n")
+    np.rint(cv2.resize((water < 0.5).astype(np.float32), (width // RIM + 1, height // RIM + 1), interpolation=cv2.INTER_AREA) * 15).astype("<i2").tofile(rim / "height.i16")
+    (rim / "site.json").write_text(json.dumps(dict(size=[width, height], step=RIM)) + "\n", encoding="utf-8", newline="\n")
 
 
 def main():

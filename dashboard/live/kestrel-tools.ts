@@ -77,7 +77,7 @@ export const SIMS = {
     tools: [...FLY, "find_buildings"],
   },
   florida: {
-    about: "Florida Sim: free flight in some 50 drones and fighter jets over a 3D map from Homestead, Florida, over the Keys and the strait to Havana and Varadero, Cuba. Batteries and tanks never run down here, and time can run 1, 5, 10, 20 or 50 times faster. Some jets carry bombs, which only the pilot drops.",
+    about: "Florida Sim: free flight in some 50 drones and fighter jets over a 3D map from Miami and Homestead, Florida, over the Keys, the Dry Tortugas and the strait to Mariel, Havana and Varadero, Cuba. Batteries and tanks never run down here, and time can run 1, 5, 10, 20 or 50 times faster. Some jets carry bombs, which only the pilot drops.",
     tools: [...FLY, "find_buildings"],
   },
   ukraine: {

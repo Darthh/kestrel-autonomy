@@ -237,13 +237,14 @@ The servers are one Durable Object of Cloudflare's for each area ([`worker/beam.
 
 ## Fly from Florida to Havana
 
-Open [Florida Sim](https://kestrel-autonomy.com/live/#florida-sim) to the right of **V-BAT Sim**. It is KestrelBeam on a map of 248 × 296 km, from Homestead in Florida over the Keys and the Florida Strait to Havana, Cuba, with the same hangar, controls, instruments and servers. From Homestead's runway to the Capitolio it is 328 km.
+Open [Florida Sim](https://kestrel-autonomy.com/live/#florida-sim) to the right of **V-BAT Sim**. It is KestrelBeam on a map of 280 × 336 km, from Miami in Florida over the Keys and the Florida Strait to Havana, Cuba, with the same hangar, controls, instruments and servers. From Homestead's runway to the Capitolio it is 328 km.
 
 | Part | Holds |
 | --- | --- |
+| Miami | Downtown and Brickell, the port, South Beach, Key Biscayne, Coral Gables and Kendall. The map ends at 25.79° N, just short of Miami International Airport |
 | Homestead | Homestead Air Reserve Base with its flight line, the speedway, Turkey Point, Florida City and the edge of the Everglades |
-| Florida Keys | Key Largo to Key West along the Overseas Highway: the Seven Mile Bridge, the old rail bridge at Bahia Honda, the reef lighthouses, Naval Air Station Key West and the old town |
-| Cuba | Havana from Marina Hemingway to Cojímar, with El Morro, El Capitolio, Vedado and José Martí Airport, the port with its piers, the Casablanca shipyard, the container terminal and the refinery, then the bridge at Bacunayagua, Matanzas and Varadero |
+| Florida Keys | Key Largo to Key West along the Overseas Highway: the Seven Mile Bridge, the old rail bridge at Bahia Honda, the reef lighthouses, Naval Air Station Key West and the old town. Fort Jefferson in the Dry Tortugas lies 110 km further west |
+| Cuba | Havana from Marina Hemingway to Cojímar, with El Morro, El Capitolio, Vedado and José Martí Airport, the port with its piers, the Casablanca shipyard, the container terminal and the refinery, then the bridge at Bacunayagua, Matanzas and Varadero. West of Havana to the port of Mariel, and the towns of the plain to the south, from Artemisa to Güines and Jovellanos |
 
 Fly low to see the detail. Within about 500 m the houses get balconies, porches, shutters, water tanks and air conditioners, and within 60 m of the ground, except on a phone, the grass is made of blades that bend in the wind. That grass grows on the San Diego maps too.
 

@@ -17,7 +17,7 @@ const FASTEST = 30;
 /** Messages a second that end the connection: Cloudflare charges for those that are passed over too. */
 const FLOOD = 100;
 /** The one area with bombs, and metres from its middle to its east and north edges, as in its site.json; a test compares them. */
-export const BOMBED = { area: "florida", half: [124_000, 148_000] };
+export const BOMBED = { area: "florida", half: [140_000, 168_000] };
 /** ms for which a bomb's hole stays on the map, as in dashboard/live/beam-damage.ts; a test compares them. And the most holes that a server
  *  remembers, in all and of one visitor. */
 export const MEND = 300_000,

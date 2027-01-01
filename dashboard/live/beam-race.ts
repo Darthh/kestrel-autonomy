@@ -18,12 +18,12 @@ export const COURSES: Record<string, Course[]> = {
   florida: [
     // Round the old town, past Fort Zachary Taylor, the cruise ship and Mallory Square, and back over the lighthouse to the Southernmost Point.
     { id: "key-west-1", name: "Key West", radius: 24, rings: [
-      [-45341, 29869, 40], [-45592, 30424, 45], [-45430, 31032, 45], [-45132, 31641, 40], [-44675, 32193, 40], [-43966, 32025, 45], [-44019, 31194, 50], [-44072, 30596, 55], [-43719, 30030, 40],
+      [-29341, 29869, 40], [-29592, 30424, 45], [-29430, 31032, 45], [-29132, 31641, 40], [-28675, 32193, 40], [-27966, 32025, 45], [-28019, 31194, 50], [-28072, 30596, 55], [-27719, 30030, 40],
     ] },
     // Along the Malecón, through the channel below El Morro, round the harbor and back past the Capitolio's dome.
     { id: "havana-1", name: "Havana Harbor", radius: 26, rings: [
-      [-104973, -124229, 55], [-103747, -124625, 55], [-102827, -124909, 55], [-101953, -124472, 45], [-101441, -124497, 38], [-100676, -124979, 45], [-100271, -125646, 45], [-100788, -126363, 60], [-101759, -126079, 95],
-      [-101910, -125690, 100], [-101752, -125082, 75],
+      [-88973, -124229, 55], [-87747, -124625, 55], [-86827, -124909, 55], [-85953, -124472, 45], [-85441, -124497, 38], [-84676, -124979, 45], [-84271, -125646, 45], [-84788, -126363, 60], [-85759, -126079, 95],
+      [-85910, -125690, 100], [-85752, -125082, 75],
     ] },
   ],
   "san-diego": [
@@ -146,7 +146,12 @@ const runs = (): Runs => {
   }
 };
 /** The best run of an aircraft on a course: a jet's says nothing about a quadcopter's. */
-export const best = (course: Course, aircraft: string): Run | undefined => runs()[`${course.id}/${aircraft}`];
+export const best = (course: Course, aircraft: string): Run | undefined => {
+  const run = runs()[`${course.id}/${aircraft}`];
+  // The middle of Florida Sim's map went 16 km west on January 1, 2027, and a run from before with it.
+  if (run?.path.length && run.path[0][0] < course.rings[0][0] - 8000) for (const at of run.path) at[0] += 16000;
+  return run;
+};
 /** Keep a run if it is the best. Where there is no room for all, the ghosts that were kept first go, and their times stay. */
 export function keep(course: Course, aircraft: string, { time, path }: Run) {
   const { [`${course.id}/${aircraft}`]: old, ...all } = runs();
