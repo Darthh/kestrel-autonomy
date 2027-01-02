@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 // The page, as far as starting a flight needs it.
 const elements = new Map<string, { hidden: boolean; textContent: string }>();
 const element = (id: string) => elements.get(id) ?? (elements.set(id, Object.assign({ hidden: true, textContent: "" }, { querySelectorAll: () => [] })), elements.get(id)!);
-Object.assign(globalThis, { document: { getElementById: element }, window: globalThis, matchMedia: () => ({ matches: false }) });
+Object.assign(globalThis, { document: { getElementById: element, body: { classList: { toggle() {}, remove() {} } } }, window: globalThis, matchMedia: () => ({ matches: false }) });
 const { Cockpit } = await import("../../dashboard/live/beam-cockpit.ts");
 
 /** A cockpit whose aircraft arrive after so many ms, or fail to (negative). */

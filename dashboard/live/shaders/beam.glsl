@@ -12,7 +12,8 @@ uniform vec3 eye, sun;
 uniform mat3 axes;
 uniform vec4 lens;
 uniform mat4 sunView, sunClose; // the whole city or a wide part of it, and a sharper square around the view
-uniform mat4 sunMoving;
+uniform mat4 sunMoving; // from the eye: far out on a large map a float is too coarse for a shadow on a switch
+uniform vec2 slack;     // how far off a surface, metres, and how much nearer the sun it is asked
 uniform bool dynamicShadows;
 uniform int casting;            // 0 on screen, or which of those shadow maps is being drawn
 uniform vec4 mesh;       // wireframe strength, its centre and its radius
@@ -38,7 +39,7 @@ vec4 view(vec3 v) {
 vec4 project(vec3 p) {
   if (casting==1) return sunView*vec4(p,1.);
   if (casting==2) return sunClose*vec4(p,1.);
-  if (casting==3) return sunMoving*vec4(p,1.);
+  if (casting==3) return sunMoving*vec4(p-eye,1.);
   return view(p-eye);
 }
 float hash(vec3 p) {
@@ -261,15 +262,16 @@ int roadLayer(vec2 p,bool raised) {
   return raised ? slot.y : slot.x;
 }
 $shadows
+vec3 apart = vec3(0.); // from the eye to the surface where that is known better than p-eye, which is rounded to a centimetre
 float lit(vec3 p,vec3 n) {
   float s = cityLight(p,n);
   if (!dynamicShadows) return s;
-  vec3 c = (sunMoving*vec4(p+n*.06,1.)).xyz*.5+.5;
+  vec3 c = (sunMoving*vec4((apart==vec3(0.) ? p-eye : apart)+n*slack.x,1.)).xyz*.5+.5;
   float edge = max(abs(c.x-.5),abs(c.y-.5));
   if (edge>=.5) return s;
   float px = 1./float(textureSize(shadowMoving,0).x), moving = 0.;
   for (int j=0;j<4;j++)
-    moving += texture(shadowMoving,vec3(c.xy+px*(vec2(j&1,j>>1)-.5),c.z-.000004));
+    moving += texture(shadowMoving,vec3(c.xy+px*(vec2(j&1,j>>1)-.5),c.z-slack.y));
   return min(s,mix(moving*.25,1.,smoothstep(.42,.5,edge)));
 }
 $materials
@@ -951,6 +953,7 @@ uniform vec2 steer;  // how far they push the jet up and to the right
 centroid out vec3 world, facing;
 centroid out vec4 paint;
 centroid out vec3 skin; // where it lies on the aircraft, in metres
+centroid out vec3 away; // from the eye
 out float side;
 vec3 rotate(vec3 p) { return p*turn.x+cross(axis,p)*turn.y+axis*dot(axis,p)*(1.-turn.x); }
 void main() {
@@ -962,17 +965,20 @@ void main() {
   if (aft>0. && length(own.yz)<.16) own.yz = own.yz*(1.+petals.z*aft/petals.y)+steer*aft;
   side = own.z/tip;
   world = place+body*own;
+  away = off+body*own;
   facing = body*rotate(normal);
   paint = finish;
-  gl_Position = casting==0 ? view(off+body*own) : project(world);
+  gl_Position = casting==0 ? view(away) : casting==3 ? sunMoving*vec4(away,1.) : project(world);
 }
 
 //// craftFragment
-centroid in vec3 world, facing, skin;
+centroid in vec3 world, facing, skin, away;
 centroid in vec4 paint;
 in float side;
 uniform bool ghost, glass, worn; // a fighter, which shows its wear and shines as its paint and metal really do
 uniform float hot; // how much a burner glows
+uniform int seat;  // 0 seen from outside, 1 the cockpit that one sits in, 2 the jet round it, without the plainer one of its own
+uniform vec3 cut[8]; // the boxes round that, by two corners each, metres
 out vec4 color;
 $wear
 // Light off a rough surface (GGX): how much of it comes this way.
@@ -981,7 +987,7 @@ float glint(float nh,float lh,float rough) {
   return a*a/(d*d*max(.1,lh*lh)*(4.*rough+2.));
 }
 vec3 fighter(vec3 base,float rough,vec3 n,vec3 toward,bool metal,bool coat) {
-  wear(skin,1.-smoothstep(.003,.02,length(fwidth(skin))),metal,base,rough,n);
+  if (seat!=1) wear(skin,1.-smoothstep(.003,.02,length(fwidth(skin))),metal,base,rough,n);
   vec3 h = normalize(sun+toward);
   float nv = clamp(dot(n,toward),0.,1.), nl = max(0.,dot(n,sun)), nh = max(0.,dot(n,h)), lh = max(0.,dot(sun,h));
   float edge = pow(1.-nv,5.), low = metal ? 1. : .04, sunny = nl>0. ? lit(world,n) : 0.;
@@ -994,31 +1000,59 @@ vec3 fighter(vec3 base,float rough,vec3 n,vec3 toward,bool metal,bool coat) {
   return rgb-over+.36*(1.-exp(-over/.5));
 }
 void main() {
+  if (seat==2) for (int i=0;i<8;i+=2) if (all(greaterThan(skin,cut[i])) && all(lessThan(skin,cut[i+1]))) discard;
   if (casting!=0) return;
+  apart = away;
   if (ghost && ((int(gl_FragCoord.x)^int(gl_FragCoord.y))&1)==0) discard; // half of it shows what is behind
-  vec3 n = normalize(facing), toward = normalize(eye-world);
+  vec3 n = normalize(facing), toward = -normalize(away);
   if (dot(n,toward)<0.) n = -n;
-  vec3 base = pow(max(paint.rgb,vec3(0.)),vec3(1./2.2));
+  vec3 base = pow(max(paint.rgb,vec3(0.)),vec3(1./2.2)), back = reflect(-toward,n);
+  if (glass) {
+    // A tinted pane: more of a mirror the flatter one looks along it. From the seat it is clear, and mirrors the dark cockpit.
+    float edge = pow(1.-clamp(dot(n,toward),0.,1.),3.), spark = pow(max(0.,dot(n,normalize(sun+toward))),260.);
+    vec3 mirrored = environment(back,.05)*(.05+.45*edge)*(seat==0 ? 1. : .25);
+    if (spark>.0001) mirrored += sunlight()*spark*lit(world,n);
+    float a = seat==0 ? clamp(.30+.5*edge,0.,1.) : .03+.25*edge;
+    color = vec4(seat==0 ? air(shine(base,world,n)+mirrored/a,world)*a : mirrored,a);
+    return;
+  }
   float rough = fract(paint.a); // plus 1 on clear-coated paint or 2 on bare metal, as decode() packs it
-  float gloss = pow(max(0.,dot(n,normalize(sun+toward))),mix(90.,12.,rough))*(1.-rough);
-  vec3 back = reflect(-toward,n), seen = environment(back,rough);
-  vec3 rgb = shine(base,world,n)+sunlight()*gloss*.6*lit(world,n)+seen*pow(1.-clamp(dot(n,toward),0.,1.),4.)*.35*(1.-rough);
-  // Metal mirrors the sky above and the darker ground below in its own colour.
-  if (paint.a>=2.) rgb = base*(seen*mix(.35,1.1,smoothstep(-.1-rough,.1+rough,back.z))+sunlight()*gloss*1.6*lit(world,n));
-  else if (paint.a>=1.) rgb += seen*.03;
+  vec3 rgb;
   if (worn) rgb = fighter(base,rough,n,toward,paint.a>=2.,paint.a>=1.);
+  else {
+    float gloss = pow(max(0.,dot(n,normalize(sun+toward))),mix(90.,12.,rough))*(1.-rough);
+    vec3 seen = environment(back,rough);
+    // Metal mirrors the sky above and the darker ground below in its own colour.
+    if (paint.a>=2.) rgb = base*(seen*mix(.35,1.1,smoothstep(-.1-rough,.1+rough,back.z))+sunlight()*gloss*1.6*lit(world,n));
+    else rgb = shine(base,world,n)+sunlight()*gloss*.6*lit(world,n)+seen*(pow(1.-clamp(dot(n,toward),0.,1.),4.)*.35*(1.-rough)+(paint.a>=1. ? .03 : 0.));
+  }
   rgb += hot*mix(vec3(1.,.24,.04),vec3(1.15,.74,.36),clamp(hot*.7,0.,1.));
   // At night a red light shines on the left wingtip and a green one on the right, and the rest shows faintly.
   rgb += dark()*(paint.rgb*.22+smoothstep(.93,.97,abs(side))*(side<0. ? vec3(1.,.08,.05) : vec3(.05,1.,.3)));
   if (abs(paint.a-1.1)<.004) rgb += dark()*paint.rgb*3.; // lamps, screens and formation lights, known by their finish
   if (ghost) rgb = mix(rgb,vec3(.45,.85,1.),.7);
   color = vec4(air(rgb,world),0.);
-  if (glass) {
-    // A tinted pane: more of a mirror the flatter one looks along it.
-    float edge = pow(1.-clamp(dot(n,toward),0.,1.),3.), a = clamp(.30+.5*edge,0.,1.);
-    vec3 mirrored = environment(back,.05)*(.05+.45*edge)+sunlight()*pow(max(0.,dot(n,normalize(sun+toward))),260.)*lit(world,n);
-    color = vec4(air(shine(base,world,n)+mirrored/a,world)*a,a);
+}
+
+//// pageFragment
+//// What the screens, dials and the head-up display of a cockpit show (beam-displays.ts).
+centroid in vec3 world, facing, away;
+centroid in vec4 paint; // where on the page
+uniform sampler2D page;
+uniform int kind;       // 0 a screen, 1 a dial behind its glass, 2 symbols on the head-up display
+out vec4 color;
+void main() {
+  apart = away;
+  vec3 n = normalize(facing), toward = -normalize(away), ink = texture(page,paint.xy).rgb;
+  if (kind==2) {
+    float a = max(ink.r,max(ink.g,ink.b));
+    color = vec4(ink*mix(1.05,.7,dark()),a); // the alpha of an aircraft is 0, so that its symbols are not smeared with the land
+    return;
   }
+  float edge = pow(1.-clamp(dot(n,toward),0.,1.),5.), sunny = max(0.,dot(n,sun));
+  if (sunny>0.) sunny *= lit(world,n);
+  vec3 rgb = kind==0 ? ink*mix(.95,.72,dark())+vec3(.012,.014,.016)*day()+sunlight()*sunny*.05 : shine(ink,world,n)+dark()*ink*.42;
+  color = vec4(rgb+environment(reflect(-toward,n),.3)*(.012+.5*edge),0.);
 }
 
 //// plumeVertex

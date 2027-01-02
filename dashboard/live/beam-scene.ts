@@ -66,6 +66,8 @@ export interface Shot {
   near?: number;
   /** Centre of the shadow map that follows the aircraft. */
   aircraft?: Vec3;
+  /** From the seat of a jet: that map lies round the eye alone, as sharp as a switch. */
+  seated?: boolean;
 }
 
 export type Program = { program: WebGLProgram; at: (name: string) => WebGLUniformLocation | null };
@@ -1199,6 +1201,8 @@ export class BeamScene {
       gl.drawArraysInstanced(gl.TRIANGLES, 0, !walking && (casting || height > 900) ? FEW : corners, count);
     }
     this.nearby.drawFlows(use, casting ? 900 : height);
+  }
+  drawActors(use: (p: Program) => void, casting = false) {
     for (const actor of this.actors) actor.draw(this, use, casting);
   }
 
@@ -1219,9 +1223,10 @@ export class BeamScene {
     this.eye = eye;
     const far = Math.max(130000, 1.6 * Math.max(...this.area.meta.size), 2 * distance); // the whole area from above
     this.lens.set([lens[0], lens[1], (far + near) / (far - near), (-2 * far * near) / (far - near)]);
-    const craft = shot.aircraft;
+    const craft = shot.seated ? eye : shot.aircraft,
+      reach = shot.seated ? 2.6 : 65;
     const moving = craft && this.shadows[2] && this.sun[2] > 0.03
-      ? sunMatrix(this.sun, craft[2] - 65, craft[2] + 65, craft, 65, DEEP)
+      ? sunMatrix(this.sun, craft[2] - eye[2] - reach, craft[2] - eye[2] + reach, craft.map((v, i) => v - eye[i]), reach, shot.seated ? 12 : DEEP)
       : null;
     const use = (casting: number) => (p: Program) => {
       gl.useProgram(p.program);
@@ -1236,6 +1241,7 @@ export class BeamScene {
       gl.uniformMatrix4fv(p.at("sunClose"), false, this.sunClose);
       gl.uniform1i(p.at("dynamicShadows"), Number(!!moving));
       if (moving) gl.uniformMatrix4fv(p.at("sunMoving"), false, moving);
+      gl.uniform2fv(p.at("slack"), shot.seated ? [0.004, 0.00012] : [0.06, 0.000004]);
       gl.uniform1i(p.at("casting"), casting);
       gl.uniform4f(p.at("mesh"), wire, focus[0], focus[1], Math.min(2600, 250 + distance * 0.9));
       gl.uniform4fv(p.at("around"), this.around);
@@ -1250,8 +1256,10 @@ export class BeamScene {
     const { minM, maxM, size } = this.area.meta;
     const cast = (index: number, { x, y, half }: { x: number; y: number; half: number }) => {
       this.shadows[index].cast(() => {
-        if (index === 2) this.drawMovers(use(3), eye[2], true);
-        else this.solids(index + 1, use(index + 1), shot, (a, b, _, reach) => Math.max(Math.abs(a - x), Math.abs(b - y)) < half + reach + 200);
+        if (index === 2) {
+          this.drawMovers(use(3), eye[2], true);
+          this.drawActors(use(3), true);
+        } else this.solids(index + 1, use(index + 1), shot, (a, b, _, reach) => Math.max(Math.abs(a - x), Math.abs(b - y)) < half + reach + 200);
       });
     };
     // Follow the view with the sharp map, a step at a time.
@@ -1283,12 +1291,14 @@ export class BeamScene {
     gl.viewport(0, gl.canvas.height - height, width, height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const edge = lens.map((l) => Math.hypot(1, l));
+    if (shot.seated) this.drawActors(use(0)); // first, so that no time goes into the city that the cockpit hides
     this.solids(0, use(0), shot, (x, y, z, reach) => {
       const off = [x - eye[0], y - eye[1], z - eye[2]];
       const [across, high, deep] = [right, up, forward].map((axis) => off[0] * axis[0] + off[1] * axis[1] + off[2] * axis[2]);
       return deep > -reach && Math.abs(across) * lens[0] - deep < reach * edge[0] && Math.abs(high) * lens[1] - deep < reach * edge[1];
     });
     this.drawMovers(use(0), eye[2]);
+    if (!shot.seated) this.drawActors(use(0));
     // The sky fills what is left, at the far plane.
     use(0)(this.programs.sky);
     gl.bindVertexArray(null);

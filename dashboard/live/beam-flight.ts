@@ -3,7 +3,8 @@
 import { decode, proxy, specs, topSpeed } from "./airframes.ts";
 import type { MeshPart } from "./airframes.ts";
 import type { Actor, BeamScene, Program, Shot } from "./beam-scene.ts";
-import { craftFragment, craftVertex, plumeFragment, plumeVertex } from "./beam-shaders.ts";
+import type { Cabin } from "./beam-cabin.ts";
+import { craftFragment, craftVertex, pageFragment, plumeFragment, plumeVertex } from "./beam-shaders.ts";
 import type { Vec3 } from "./beam-model.ts";
 import { Hands, deflection, iris } from "./beam-surfaces.ts";
 import { Explosion, blastShaders, burst } from "./explosion.ts";
@@ -372,9 +373,18 @@ export class Flight {
   }
 }
 
-/** The camera on the nose, or the one that follows behind. */
+/** How far the pilot looks down when looking ahead, in radians: over the nose, with the panel in sight. */
+const DOWN = 0.17;
+/** The camera on the nose or in the cockpit, or the one that follows behind. */
 export class Chase {
   first = false;
+  /** The pilot's eyes in a jet whose cockpit is there, in metres ahead of its middle and above it. */
+  seat: readonly [number, number] | null = null;
+  /** Where the pilot looks from straight ahead, to the right and up in radians, and how closely. */
+  gaze: [number, number] = [0, 0];
+  closer = 1;
+  /** Whether a drag holds the view there. Let go, it swings back to the front. */
+  held = false;
   /** Where the follower stands round the aircraft, and how far off in aircraft lengths. */
   around = 0;
   above = 0.24;
@@ -382,6 +392,18 @@ export class Chase {
   declare yaw: number;
   constructor(flight: Flight) {
     this.yaw = flight.yaw;
+  }
+  /** Look round by a drag of so many pixels. */
+  drag(dx: number, dy: number) {
+    if (this.first && this.seat) this.gaze = [clamp(this.gaze[0] - (dx * 0.005) / this.closer, -2.5, 2.5), clamp(this.gaze[1] + (dy * 0.004) / this.closer, -1, 1.2)];
+    else {
+      this.around -= dx * 0.006;
+      this.above = clamp(this.above + dy * 0.004, -0.3, 1.4);
+    }
+  }
+  zoom(factor: number) {
+    if (this.first && this.seat) this.closer = clamp(this.closer / factor, 0.75, 4);
+    else this.away = clamp(this.away * factor, 1.3, 14);
   }
   shot(flight: Flight, aspect: number, dt: number): Shot {
     const { p, size, world } = flight;
@@ -391,6 +413,18 @@ export class Chase {
     if (this.first && !flight.crashed) {
       // A quadcopter's camera hangs level. The others show the horizon tilt.
       const axes = flight.axes(flight.hovers && flight.id !== "fpv" ? 0.3 : 1);
+      if (this.seat) {
+        if (!this.held) this.gaze = this.gaze.map((v) => ease(v, 0, 4, dt)) as [number, number];
+        const [ahead, high] = this.seat,
+          [sy, cy, sp, cp] = [this.gaze[0], this.gaze[1] - DOWN].flatMap((a) => [Math.sin(a), Math.cos(a)]),
+          mix = (a: number, b: number, c: number) => p.map((_, i) => axes.forward[i] * a + axes.right[i] * b + axes.up[i] * c) as Vec3;
+        const lens = (aspect > 1 ? 1.05 : 1.25) * this.closer;
+        return {
+          eye: p.map((v, i) => v + axes.forward[i] * ahead + axes.up[i] * high) as Vec3,
+          forward: mix(cy * cp, sy * cp, sp), right: mix(-sy, cy, 0), up: mix(-cy * sp, -sy * sp, cp),
+          lens: [lens, lens * aspect], near: 0.6, seated: true, ...rest,
+        };
+      }
       const lens = aspect > 1 ? 1.05 : 1.4;
       return { ...axes, eye: p.map((v, i) => v + axes.forward[i] * size * 0.45) as Vec3, lens: [lens, lens * aspect], near: 0.6, ...rest };
     }
@@ -436,14 +470,14 @@ function undercarriage(parts: MeshPart[], size: number): MeshPart {
   return { name: "Gear", pivot: [0, 0, 0], axis: [0, 1, 0], reach: 0, vertices: new Float32Array(shape.data), indices: Uint32Array.from({ length: shape.data.length / 10 }, (_, i) => i) };
 }
 /** One program draws all aircraft of a scene, and another their jets. */
-const paints = new WeakMap<BeamScene, { craft: Program; plume: Program; explosion: Explosion }>(),
+const paints = new WeakMap<BeamScene, { craft: Program; page: Program; plume: Program; explosion: Explosion }>(),
   painting = new WeakMap<BeamScene, Promise<void>>();
 const boom = blastShaders("const float ir = 0.;\nfloat clouded(vec2 p) { return 1.; }\nvec3 shown(vec3 rgb,vec3 at) { return air(rgb,at); }\n");
 /** Compile them without holding up the picture: the first time that takes the graphics driver a second or more. */
 async function mix(scene: BeamScene) {
-  const [craft, plume, fire, spark] = [[craftVertex, craftFragment], [plumeVertex, plumeFragment], boom.fire, boom.spark].map(([v, f]) => scene.link(v, f));
-  const ready = await scene.ready({ craft, plume, fire, spark });
-  paints.set(scene, { craft: ready.craft, plume: ready.plume, explosion: new Explosion(scene.gl, { fire: ready.fire, spark: ready.spark }) });
+  const [craft, page, plume, fire, spark] = [[craftVertex, craftFragment], [craftVertex, pageFragment], [plumeVertex, plumeFragment], boom.fire, boom.spark].map(([v, f]) => scene.link(v, f));
+  const ready = await scene.ready({ craft, page, plume, fire, spark });
+  paints.set(scene, { craft: ready.craft, page: ready.page, plume: ready.plume, explosion: new Explosion(scene.gl, { fire: ready.fire, spark: ready.spark }) });
 }
 /** The programs that draw aircraft, what they drop and what blows up. */
 export async function palette(scene: BeamScene) {
@@ -468,6 +502,12 @@ export function upload(gl: WebGL2RenderingContext, { name, pivot, axis, reach, v
   gl.bindVertexArray(null);
   return { name, pivot, axis, reach, vao, buffers, count: indices.length, type: indices instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
 }
+export function free(gl: WebGL2RenderingContext, pieces: Piece[]) {
+  for (const { vao, buffers } of pieces) {
+    gl.deleteVertexArray(vao);
+    for (const buffer of buffers) gl.deleteBuffer(buffer);
+  }
+}
 /** An aircraft in the scene, and its shadow on what lies below. */
 export class Craft implements Actor {
   flight: Flight | null = null;
@@ -484,6 +524,8 @@ export class Craft implements Actor {
   /** From its middle down to its wheels, or to its lowest point where it has none, in the model's own units. */
   low = 0;
   parts: Piece[] = [];
+  /** The cockpit of a jet, once someone wanted to sit in it. */
+  cabin: Cabin | null = null;
   constructor(scene: BeamScene) {
     this.gl = scene.gl;
     this.scene = scene;
@@ -516,11 +558,10 @@ export class Craft implements Actor {
     this.tip = Object.hasOwn(jets, id) ? 1e9 : reach[3]; // a jet has lamps of its own
   }
   clear() {
-    for (const { vao, buffers } of this.parts) {
-      this.gl.deleteVertexArray(vao);
-      for (const buffer of buffers) this.gl.deleteBuffer(buffer);
-    }
+    free(this.gl, this.parts);
     this.parts = [];
+    this.cabin?.clear();
+    this.cabin = null;
   }
   /** Take it out of the scene for good. */
   drop() {
@@ -533,45 +574,67 @@ export class Craft implements Actor {
     const { gl } = this;
     if (this.ghost || !this.parts.some((part) => part.name === "Glass")) return;
     gl.enable(gl.BLEND);
-    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ZERO); // the alpha of an aircraft is 0
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, this.hidden ? gl.ONE : gl.ZERO); // the alpha of an aircraft is 0, but not that of all that its pilot sees
     gl.depthMask(false);
     this.draw(scene, use, false, true);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }
   draw(_: BeamScene, use: (p: Program) => void, casting = false, panes = false) {
-    const { flight, gl } = this;
-    if (!flight || !this.parts.length || flight.burns || (casting ? this.ghost : this.hidden && !flight.crashed)) return;
+    const { flight, gl } = this,
+      cabin = this.hidden && !flight?.crashed ? this.cabin : null; // one sits in it
+    if (!flight || !this.parts.length || flight.burns || (casting ? this.ghost : this.hidden && !flight.crashed && !cabin)) return;
     const { p, size, spin } = flight;
     const { forward, right, up } = flight.axes(),
       k = size / this.span,
-      paint = paints.get(this.scene)!.craft,
+      { craft: paint, page } = paints.get(this.scene)!,
       at = paint.at;
+    const pose = ({ at }: Program) => {
+      gl.uniform3f(at("petals"), -1.016, 0.213, flight.id === "xbat" ? opening(flight) : 0);
+      gl.uniform1f(at("metre"), k);
+      gl.uniform2fv(at("steer"), flight.steer);
+      gl.uniformMatrix3fv(at("body"), false, [...forward, ...up, ...right].map((v) => v * k));
+      gl.uniform3fv(at("place"), p);
+      gl.uniform3fv(at("off"), p.map((v, i) => v - this.scene.eye[i]));
+      gl.uniform1f(at("tip"), this.tip);
+      cabin?.lens(at, this.scene.lens);
+    };
     use(paint);
-    gl.uniform3f(at("petals"), -1.016, 0.213, flight.id === "xbat" ? opening(flight) : 0);
-    gl.uniform1f(at("metre"), k);
+    pose(paint);
     gl.uniform1i(at("worn"), Number(!!flight.jet));
-    gl.uniform2fv(at("steer"), flight.steer);
-    gl.uniformMatrix3fv(at("body"), false, [...forward, ...up, ...right].map((v) => v * k));
-    gl.uniform3fv(at("place"), p);
-    gl.uniform3fv(at("off"), p.map((v, i) => v - this.scene.eye[i]));
-    gl.uniform1f(at("tip"), this.tip);
     gl.uniform1i(at("ghost"), Number(this.ghost));
     gl.uniform1i(at("glass"), Number(panes));
-    for (const part of this.parts) {
-      if ((part.name === "Glass") !== panes || part.name === (flight.gear ? "Stowed" : "Gear")) continue;
-      const turns = part.name.startsWith("Rotor_"),
-        controls = flight.hands?.controls,
-        a = turns ? spin * (part.name.includes("CCW") ? -1 : 1) : controls && part.name.startsWith("Hinge_") ? deflection(part.name, controls) : 0;
-      gl.uniform3fv(at("pivot"), part.pivot);
-      gl.uniform3fv(at("axis"), part.axis);
-      gl.uniform2f(at("turn"), Math.cos(a), Math.sin(a));
-      gl.uniform2f(at("iris"), part.reach, part.reach ? opening(flight) : 0);
-      gl.uniform1f(at("hot"), part.name.startsWith("Hinge_burner") && flight.fuel ? 0.02 + 0.07 * flight.throttle + 1.4 * burning(flight) : 0);
-      gl.bindVertexArray(part.vao);
-      gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
-    }
-    if (!panes) this.scene.stores?.hang(this, paint);
+    // All that belongs to the jet lies before the rest of the picture, in a slice of the depths that holds nothing else.
+    if (cabin && !casting) gl.depthRange(0, 0.05);
+    cabin?.carve(at);
+    const jet = () => {
+      gl.uniform1i(at("seat"), cabin ? 2 : 0);
+      for (const part of this.parts) {
+        if ((part.name === "Glass") !== panes || part.name === (flight.gear ? "Stowed" : "Gear") || (cabin && part.name.startsWith("Hinge_head"))) continue;
+        const turns = part.name.startsWith("Rotor_"),
+          controls = flight.hands?.controls,
+          a = turns ? spin * (part.name.includes("CCW") ? -1 : 1) : controls && part.name.startsWith("Hinge_") ? deflection(part.name, controls) : 0;
+        gl.uniform3fv(at("pivot"), part.pivot);
+        gl.uniform3fv(at("axis"), part.axis);
+        gl.uniform2f(at("turn"), Math.cos(a), Math.sin(a));
+        gl.uniform2f(at("iris"), part.reach, part.reach ? opening(flight) : 0);
+        gl.uniform1f(at("hot"), part.name.startsWith("Hinge_burner") && flight.fuel ? 0.02 + 0.07 * flight.throttle + 1.4 * burning(flight) : 0);
+        gl.bindVertexArray(part.vao);
+        gl.drawElements(gl.TRIANGLES, part.count, part.type, 0);
+      }
+      if (!panes) this.scene.stores?.hang(this, paint);
+    };
+    const within = () => {
+      cabin?.draw(paint, flight, panes);
+      if (!cabin || casting) return;
+      use(page);
+      pose(page);
+      cabin.show(page, panes);
+      gl.useProgram(paint.program);
+    };
+    // What is solid goes from the nearest on, which saves painting what it hides, and glass from the furthest.
+    for (const step of panes ? [jet, within] : [within, jet]) step();
+    gl.depthRange(0, 1);
   }
   /** The canopy, and the jet or two behind it. */
   glow(scene: BeamScene, use: (p: Program) => void, shot: Shot) {

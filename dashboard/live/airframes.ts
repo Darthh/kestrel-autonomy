@@ -34,7 +34,7 @@ export type Vec3 = [number, number, number];
 /** Maps a model-space axis to view space. */
 export type Basis = (x: number, y: number, z: number) => Vec3;
 /** One draw batch of a decoded .glb: the static body, one rotor about its pivot, a hinged part (beam-surfaces.ts), the landing
- *  gear, the bay doors that take its place once it is stowed, or the see-through canopy, which comes last. */
+ *  gear, the bay doors that take its place once it is stowed, a screen of a cockpit, or the see-through canopy, which comes last. */
 export interface MeshPart {
   name: string;
   pivot: number[];
@@ -338,7 +338,7 @@ export function decode(buffer: ArrayBuffer, glow = false): MeshPart[] {
   for (const node of data.nodes) {
     const rotor = node.name.startsWith("Rotor_"),
       hinge = /^Hinge_[a-z]+_[A-Z]+/.exec(node.name)?.[0],
-      name = rotor ? node.name : (hinge ?? /^(Gear|Stowed|Glass|Crew|Pylon)_/.exec(node.name)?.[1] ?? "Body");
+      name = rotor ? node.name : (hinge ?? /^Screen_[a-z0-9]+/.exec(node.name)?.[0] ?? /^(Gear|Stowed|Glass|Crew|Pylon)_/.exec(node.name)?.[1] ?? "Body");
     if (node.rotation || node.scale || node.matrix || node.children || (!rotor && !hinge && node.translation))
       throw Error("Bake static node transforms before export.");
     if (!groups.has(name))
