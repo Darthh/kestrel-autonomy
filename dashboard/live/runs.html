@@ -9,10 +9,19 @@
     <meta name="robots" content="noindex" />
     <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
     <link rel="stylesheet" href="identity.css" />
+    <link rel="stylesheet" href="loading.css" />
     <link rel="stylesheet" href="runs.css" />
     <script type="module" src="../gate.js"></script>
   </head>
   <body>
+    <div id="loading" class="loading" style="--place:url(assets/beam/san-diego/whole-small.webp)">
+      <i class="loading-mark" aria-hidden="true"></i>
+      <strong>Monte Carlo</strong>
+      <progress max="1" value="0" aria-label="Loading"></progress>
+      <p class="doing" role="status">Loading the flights</p>
+      <p class="fact"></p>
+      <button type="button" hidden></button>
+    </div>
     <main>
       <canvas id="scene" aria-hidden="true"></canvas>
       <canvas id="overlay" tabindex="0" role="application" aria-label="The flights in 3D. Drag or press the arrow keys to look around, scroll or press plus and minus to zoom."></canvas>
@@ -30,7 +39,7 @@
         <div id="lost" hidden><dt>Lost</dt><dd id="gone"></dd></div>
       </dl>
       <p id="credit">Drawn over San Diego. The simulator flew over ground of its own. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></p>
-      <p id="status" role="status">Loading the flights</p>
+      <p id="status" role="status" hidden></p>
     </main>
     <script type="module" src="runs.js"></script>
   </body>

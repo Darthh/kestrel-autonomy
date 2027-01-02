@@ -29,6 +29,8 @@ const NEAR = 5000;
 const SKYLINE = 25000;
 /** What no camera has been near for this many milliseconds is freed. Several cameras may take turns. */
 const LINGER = 3000;
+/** How many times load() tells that something has ended. */
+export const LOADS = 7;
 /** Milliseconds in each picture for sending the city to the graphics card. */
 const BUDGET = 5;
 /** The first shadow map covers this many metres each way round the view. */
@@ -350,6 +352,8 @@ export class BeamScene {
   /** Layers of ground and shore that no tile uses. */
   spare: number[] = [];
   fetching = 0;
+  /** How many files the view still waits for, or -1 before the first look. */
+  waiting = -1;
   /** No file is asked for before this time, after one did not load. */
   quiet = 0;
   /** A timer for what has to wait until another camera is done with a layer. */
@@ -371,25 +375,26 @@ export class BeamScene {
     this.near = this.small ? 0.7 * NEAR : NEAR;
   }
 
-  /** Load what the first picture needs. stream() then brings in what is round the camera, and fill() the rest. */
-  async load(name: string, flyable = false) {
+  /** Load what the first picture needs, and tell of each of its LOADS. stream() then brings in what is round the camera, and fill() the rest. */
+  async load(name: string, flyable = false, ended: () => void = () => {}) {
     const gl = this.gl,
       around = (this.surroundings = `assets/beam/${AROUND[name] ?? "around"}/`);
+    const told = <T>(job: Promise<T>) => job.then((value) => (ended(), value));
     const [area, water, outer, heights, wideWater] = await Promise.all([
-      Area.read(name),
-      picture(`assets/beam/${name}/water.png`),
-      get(around + "site.json").then((r) => r.json()) as Promise<{ size: [number, number]; step?: number }>,
-      get(around + "height.i16").then((r) => r.arrayBuffer()),
-      picture(around + "water.png"),
+      told(Area.read(name)),
+      told(picture(`assets/beam/${name}/water.png`)),
+      told(get(around + "site.json").then((r) => r.json()) as Promise<{ size: [number, number]; step?: number }>),
+      told(get(around + "height.i16").then((r) => r.arrayBuffer())),
+      told(picture(around + "water.png")),
     ]);
     this.area = area;
-    const skyline = area.districts();
+    const skyline = told(area.districts());
     skyline.catch(() => {}); // it is waited for below
     const [width, height] = area.meta.size,
       [W, H] = outer.size;
     this.around = [0.5, 0.5 - area.meta.up / H, 1 / W, -1 / H];
 
-    this.programs = await this.ready({
+    this.programs = await told(this.ready({
       sky: this.link(skyVertex, skyFragment),
       land: this.link(shader.landVertex, shader.landFragment),
       city: this.link(shader.cityVertex, shader.cityFragment),
@@ -398,7 +403,7 @@ export class BeamScene {
       cars: this.link(shader.carVertex, shader.carFragment),
       lamps: this.link(shader.lampVertex, shader.lampFragment),
       pools: this.link(shader.poolVertex, shader.poolFragment),
-    });
+    }));
     gl.useProgram(this.programs.city.program);
     gl.uniform1i(this.programs.city.at("tropics"), Number(name === "florida"));
 
@@ -568,6 +573,7 @@ export class BeamScene {
     }
     this.nearby.stream(shot, now, files);
     files.sort((a, b) => a.away - b.away);
+    this.waiting = files.length + this.fetching;
     for (const { fetch } of files) {
       if (this.fetching >= 8 || now < this.quiet) break;
       const job = fetch();

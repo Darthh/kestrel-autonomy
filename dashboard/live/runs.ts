@@ -3,6 +3,7 @@
 import { models } from "./airframes.ts";
 import { Area } from "./beam-area.ts";
 import type { Vec3 } from "./beam-model.ts";
+import * as loading from "./loading.ts";
 import { changes } from "./motion.ts";
 import { NavScene } from "./nav-scene.ts";
 import type { Craft, Line, View } from "./nav-scene.ts";
@@ -92,6 +93,7 @@ async function show(next: Run) {
     look(following);
   }
   $("status").hidden = true;
+  loading.loaded();
   arrived++;
 }
 
@@ -244,18 +246,19 @@ function tell() {
 }
 
 function listen(host: HTMLElement) {
-  const failed = (error: Error) => {
+  const missed = (error: Error) => {
+    loading.loaded();
     write("status", error.message);
     $("status").hidden = false;
   };
-  host.addEventListener("show-run", ((e: CustomEvent<Run>) => void show(e.detail).catch(failed)) as EventListener);
+  host.addEventListener("show-run", ((e: CustomEvent<Run>) => void show(e.detail).catch(missed)) as EventListener);
   host.addEventListener("show-time", ((e: CustomEvent<number>) => void (time = e.detail)) as EventListener);
   // The city takes much graphics memory: another view is on show now.
   host.addEventListener("rest", () => (keys.clear(), real.close()));
   $("follow").addEventListener("click", () => look(true));
   $("whole").addEventListener("click", () => look(false));
   $("top").addEventListener("click", () => $("top").setAttribute("aria-pressed", String((top = !top))));
-  model.addEventListener("change", () => void scene.load((wanted = loaded = model.value)).then(() => arrived++).catch(failed));
+  model.addEventListener("change", () => void scene.load((wanted = loaded = model.value)).then(() => arrived++).catch(missed));
 
   const zoom = (by: number) => (orbit.away = clamp(orbit.away * by, 4, 12000));
   const pointers = new Map<number, [number, number]>();
@@ -293,4 +296,4 @@ async function start() {
   listen(host);
   requestAnimationFrame(frame);
 }
-start().catch((error: Error) => write("status", error.message));
+start().catch((error: Error) => loading.failed(error.message));

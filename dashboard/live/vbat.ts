@@ -6,6 +6,7 @@ import { changes } from "./motion.ts";
 import { countdown } from "./touchdown.ts";
 import { ALERTS, BOX, CELL, DECK, FOOT, KNOT, NM, Patrol, apart, bearing, clamp, compass, fleet, wrap } from "./vbat-model.ts";
 import type { Auto, Hands, Status, Track } from "./vbat-model.ts";
+import { counter, failed, loaded } from "./loading.ts";
 import { assist } from "./vbat-kestrel.ts";
 import { NightScene, axes } from "./vbat-scene.ts";
 import type { Axes, Lamp, Mode, ModelName, Shot, Thing, Wake } from "./vbat-scene.ts";
@@ -657,9 +658,10 @@ function frame(now: number) {
 
 async function start() {
   scene = new NightScene(scenery);
-  [engine] = await Promise.all([window.KestrelLive(), scene.load()]);
+  const ended = counter(2);
+  [engine] = await Promise.all([window.KestrelLive().finally(ended), scene.load().finally(ended)]);
   patrol = new Patrol(engine);
-  $("status").hidden = true;
+  loaded();
   $("brief").hidden = false;
 
   $("rates").prepend(...RATES.map((value) => Object.assign(document.createElement("button"), { type: "button", textContent: `${value}×`, title: `Time runs ${value === 1 ? "as it does" : `${value} times faster`}` })));
@@ -765,8 +767,7 @@ async function start() {
     else patrol.call("point", at.x, at.y);
   });
   scenery.addEventListener("webglcontextlost", () => {
-    write("status", "The graphics driver stopped. Reload the page to start a new patrol.");
-    $("status").hidden = false;
+    failed("The graphics driver stopped. Reload the page to start a new patrol.");
   });
   assist({
     patrol: () => patrol,
@@ -778,4 +779,4 @@ async function start() {
   last = performance.now();
   requestAnimationFrame(frame);
 }
-start().catch((error: Error) => write("status", error.message));
+start().catch((error: Error) => failed(error.message));

@@ -9,9 +9,10 @@ import { CITIES, LANDMARKS, Labels, TOWNS } from "./beam-labels.ts";
 import { Chart } from "./beam-map.ts";
 import { People } from "./beam-people.ts";
 import { COURSES } from "./beam-race.ts";
-import { BeamScene } from "./beam-scene.ts";
+import { BeamScene, LOADS } from "./beam-scene.ts";
 import type { Shot, View } from "./beam-scene.ts";
 import { drawCompass, wheeled } from "./compass.ts";
+import * as loading from "./loading.ts";
 
 /** The areas, by their folders, and a few views of each. The first view opens. The tags on the map lead everywhere else. */
 const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
@@ -94,9 +95,7 @@ function fail(error: unknown) {
   cockpit?.sound.stop();
   cancelAnimationFrame(frame);
   frame = -1;
-  status.setAttribute("role", "alert");
-  status.textContent = error instanceof Error ? error.message : String(error);
-  status.hidden = false;
+  loading.failed(error instanceof Error ? error.message : String(error));
 }
 
 /** What lies over the picture, where no label goes. */
@@ -476,15 +475,35 @@ function listen() {
   new ResizeObserver(resize).observe(canvas);
 }
 
+/** Seconds after which people are let in whatever is still missing. */
+const PATIENCE = 20;
+/** Keep the loading screen up until nearly all that the first view shows is there. */
+function arrive() {
+  let most = 1;
+  const look = setInterval(() => {
+    const { waiting } = scene;
+    most = Math.max(most, waiting);
+    if (waiting >= 0) loading.progress(0.5 + 0.5 * (1 - waiting / most), "Loading streets, houses and photos");
+    if (waiting >= 0 && waiting < 0.1 * most) enter();
+  }, 150);
+  const enter = () => (clearInterval(look), clearTimeout(late), loading.loaded());
+  const late = setTimeout(enter, PATIENCE * 1000);
+  loading.offer(enter);
+}
+
+loading.name(
+  FLORIDA ? "Florida Sim" : "KestrelBeam",
+  `assets/beam/${AREA}/whole-small.webp`
+);
 if (FLORIDA) {
   document.title = "Florida Sim | Fly from Homestead, Florida, to Havana, Cuba";
   document.querySelector("h1")!.textContent = "Florida Sim";
   $("sources").hidden = false;
 }
 try {
-  const loading = new BeamScene(canvas);
-  await loading.load(AREA, true);
-  scene = loading;
+  const made = new BeamScene(canvas);
+  await made.load(AREA, true, loading.counter(LOADS, 0.05, 0.5));
+  scene = made;
   try {
     camera = new BeamCamera(scene);
   } catch (error) {
@@ -498,7 +517,9 @@ try {
   setHour();
   $("controls").hidden = false;
   resize();
+  arrive();
   status.classList.add("corner");
+  status.hidden = false;
   status.textContent = "Loading landmarks and traffic";
   // The city still works without them: what is coarser fills in.
   scene
