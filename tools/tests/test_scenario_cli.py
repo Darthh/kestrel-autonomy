@@ -109,6 +109,16 @@ def test_unchecked_run_discards_old_scores_and_optional_files(tmp_path):
         runner.load_run(tmp_path)
 
 
+def test_lidar_log_is_written_only_when_asked_for(tmp_path):
+    log = tmp_path / "lidar_scan.csv"
+    assert run("kestrel_sim", "env_warehouse", tmp_path, "--set", "duration=2", "--lidar-log").returncode == 0
+    assert log.read_text(encoding="utf-8").startswith("t,ring,") and len(log.read_text(encoding="utf-8").splitlines()) > 100
+    assert run("kestrel_sim", "env_warehouse", tmp_path, "--set", "duration=2").returncode == 0
+    assert not log.exists()
+    result = run("kestrel_sim", "nominal", tmp_path / "other", "--lidar-log")
+    assert result.returncode == 2 and "lidar_motion_comp" in result.stderr and not (tmp_path / "other").exists()
+
+
 def test_swarm_and_batch_do_not_leave_old_verdicts(tmp_path):
     unrelated = tmp_path / "ensemble.json"
     unrelated.write_text("{}", encoding="utf-8")

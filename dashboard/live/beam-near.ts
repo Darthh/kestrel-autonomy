@@ -141,8 +141,7 @@ export class Near {
   stream(shot: Shot, now: number, files: { away: number; fetch: () => Promise<void> | undefined }[]) {
     if (!this.props.length) return;
     const { quarters } = this.scene;
-    const wanted = quarters
-      .filter(({ plot }) => plot >= 0)
+    const wanted = [...this.scene.held]
       .map((quarter) => ({ quarter, away: apart(shot, quarter) }))
       .filter(({ away }) => away < this.limit)
       .sort((a, b) => a.away - b.away)

@@ -171,6 +171,15 @@ export class Area {
   middle(tile: number): [x: number, y: number] {
     return [((tile % this.cols) + 0.5) * TILE - this.meta.size[0] / 2, this.meta.size[1] / 2 - (Math.floor(tile / this.cols) + 0.5) * TILE];
   }
+  /** The tiles whose middles lie within so many metres of a point, east to west and north to south, row by row. */
+  round(x: number, y: number, metres: number) {
+    const [west, north] = [x + this.meta.size[0] / 2 - TILE / 2, this.meta.size[1] / 2 - TILE / 2 - y],
+      tiles: number[] = [];
+    const [left, right] = [Math.max(0, Math.ceil((west - metres) / TILE)), Math.min(this.cols - 1, Math.floor((west + metres) / TILE))];
+    for (let row = Math.max(0, Math.ceil((north - metres) / TILE)); row <= Math.min(this.rows - 1, Math.floor((north + metres) / TILE)); row++)
+      for (let col = left; col <= right; col++) tiles.push(this.tile(col, row));
+    return tiles;
+  }
   kind = (tile: number) => Number(this.meta.kinds[Math.floor(tile / this.cols)][tile % this.cols]);
   /** Whether a tile has files of its own. */
   built = (tile: number) => [1, 2].includes(this.kind(tile));
