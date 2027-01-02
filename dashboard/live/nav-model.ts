@@ -1,4 +1,4 @@
-// What the page of KestrelNav knows of its flight: the place, the plan, and the engine that flies it (src/nav_flight.cpp in kestrel_live.wasm).
+// What the page of KestrelNav knows of its flight: the place, the plan, and the engine that flies it (src/pages/nav_flight.cpp in kestrel_live.wasm).
 // The engine counts metres north and east of the launch point and up from the ground there. The page counts x east and y north from
 // the middle of KestrelBeam's San Diego area, and z above NAVD 88, as the photos and buildings do.
 import type { Area } from "./beam-area.ts";

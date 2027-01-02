@@ -1,6 +1,7 @@
 #include "kestrel/avoidance.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -81,8 +82,10 @@ Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double s
   const Vec3 keep = held.allFinite() ? held : v;
   // In a large fleet most are too far off for any velocity considered here to meet them.
   std::vector<Neighbour> neighbours;
+  neighbours.reserve(all.size());
+  const double own_speed = v.norm();
   for (const Neighbour& n : all) {
-    const double top = 2.0 * params.max_speed + v.norm() + n.v.norm();
+    const double top = 2.0 * params.max_speed + own_speed + n.v.norm();
     const double ahead = std::max(n.lookahead, params.horizon * std::max(1.0, n.v.norm() / params.max_speed)) + params.lag;
     const double r = std::max(n.radius, params.radius) + 3.0 * (sigma + n.sigma);
     if ((p - n.p).head<2>().norm() <= r + top * ahead) neighbours.push_back(n);
@@ -138,6 +141,14 @@ Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double s
   Vec3 best = pref;
   double best_cost = kInf;
   constexpr int kSpeeds = 8, kHeadings = 32;
+  static const auto ways = [] {  // cosine and sine of each heading
+    std::array<std::pair<double, double>, kHeadings> out;
+    for (int hi = 0; hi < kHeadings; ++hi) {
+      const double a = 2.0 * kPi * hi / kHeadings;
+      out[static_cast<std::size_t>(hi)] = {std::cos(a), std::sin(a)};
+    }
+    return out;
+  }();
   // Vertical options are absolute: the preferred one, or a full climb or descent. Relative to
   // the preferred one, the altitude hold pulling back would cancel most of the climb.
   // Never under a neighbour's own well-clear volume: it is taller than a small drone flies above the ground.
@@ -146,8 +157,8 @@ Vec3 avoidVelocity(const Vec3& p, const Vec3& v, const Vec3& preferred, double s
     for (int si = 0; si <= kSpeeds; ++si) {
       const double speed = params.max_speed * si / kSpeeds;
       for (int hi = 0; hi < (si == 0 ? 1 : kHeadings); ++hi) {
-        const double a = 2.0 * kPi * hi / kHeadings;
-        const Vec3 u(speed * std::cos(a), speed * std::sin(a), vz);
+        const auto& [north, east] = ways[static_cast<std::size_t>(hi)];
+        const Vec3 u(speed * north, speed * east, vz);
         // Free candidates compete on closeness to the preferred velocity; unavoidable ones pay
         // heavily, more the sooner their conflict comes.
         // Straying from the held velocity costs too, or against a noisy track the choice flips

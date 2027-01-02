@@ -40,21 +40,20 @@ constexpr double kNoReturn = std::numeric_limits<double>::quiet_NaN();
 }
 
 static double marchTerrain(const Terrain& terrain, const Vec3& origin, const Vec3& dir, double max_range) {
-  // Above the ground (NED z less than minus the terrain height) the clearance is positive.
-  const auto clearance = [&](double s) {
+  const auto above = [&](double s) {
     const Vec3 q = origin + s * dir;
-    return -q.z() - terrain.height(q.x(), q.y());
+    return terrain.under(-q.z()) || -q.z() - terrain.height(q.x(), q.y()) > 0.0;
   };
   constexpr double kStep = 2.0;
-  if (clearance(0.0) <= 0.0) return 0.0;
+  if (!above(0.0)) return 0.0;
   for (int k = 0; k * kStep < max_range; ++k) {
     const double s = k * kStep;  // exact for whole steps, as the old running sum was
     const double next = std::min(s + kStep, max_range);
-    if (clearance(next) > 0.0) continue;
+    if (above(next)) continue;
     double lo = s, hi = next;
     for (int i = 0; i < 20; ++i) {
       const double mid = 0.5 * (lo + hi);
-      (clearance(mid) > 0.0 ? lo : hi) = mid;
+      (above(mid) ? lo : hi) = mid;
     }
     return 0.5 * (lo + hi);
   }

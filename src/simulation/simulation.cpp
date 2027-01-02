@@ -2382,7 +2382,8 @@ bool AgentSim::State::step() {
     }
 
     chooseChannel(tn);
-    if (!nav->state().p.allFinite() || !nav->cov().allFinite()) {
+    // x - x is 0 for every finite x and for no other, and a sum of 441 of them is quicker than allFinite().
+    if (!nav->state().p.allFinite() || !((nav->cov() - nav->cov()).sum() == 0.0)) {
       outcome = "diverged";
       over = true;
       return false;
@@ -2518,7 +2519,7 @@ bool AgentSim::fuseRange(const Vec3& anchor, const Mat3& anchor_cov, double rang
 }
 
 void AgentSim::setNeighbours(std::vector<Neighbour> neighbours) { st_->neighbours = std::move(neighbours); }
-void AgentSim::setRotorWakes(std::vector<Vec3> others) { st_->vehicle.setWakes(std::move(others)); }
+void AgentSim::setRotorWakes(const std::vector<Vec3>& others) { st_->vehicle.setWakes(others); }
 
 AgentStatus AgentSim::status() const {
   const auto& r = st_->row;

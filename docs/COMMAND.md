@@ -490,7 +490,7 @@ The 3D view combines mapped terrain with illustrative objects, effects and model
 
 ## Extend the simulator
 
-The [C++ skill interface](../include/kestrel/autonomy_api.hpp) exposes `kestrel::api::registerSkill` and `kVersion`. See [built-in examples](../src/skills.cpp). A factory creates a new skill for each instance. While active, the simulator calls it at 10 Hz with time, position and velocity estimates in local north/east/down coordinates, horizontal uncertainty, energy percentage and mission altitude.
+The [C++ skill interface](../include/kestrel/autonomy_api.hpp) exposes `kestrel::api::registerSkill` and `kVersion`. See [built-in examples](../src/mission/skills.cpp). A factory creates a new skill for each instance. While active, the simulator calls it at 10 Hz with time, position and velocity estimates in local north/east/down coordinates, horizontal uncertainty, energy percentage and mission altitude.
 
 A C++ skill can also be a shared library, so Kestrel itself is not rebuilt. [`examples/figure_eight.cpp`](../examples/figure_eight.cpp) is a complete one in 70 lines: include the header, write the skill, and list it with `KESTREL_PLUGIN`.
 

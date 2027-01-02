@@ -4,7 +4,7 @@ Kestrel is under the [MIT License](LICENSE). This part of it follows the source 
 
 ## RotorPy
 
-The rotor equations that `rotor_aero = 2` selects in [`src/rotor.cpp`](src/rotor.cpp) are those of `Multirotor.compute_body_wrench` and `_s_dot_fn` in [RotorPy](https://github.com/spencerfolk/rotorpy) 3.0.0, written again in C++.
+The rotor equations that `rotor_aero = 2` selects in [`src/vehicle/rotor.cpp`](src/vehicle/rotor.cpp) are those of `Multirotor.compute_body_wrench` and `_s_dot_fn` in [RotorPy](https://github.com/spencerfolk/rotorpy) 3.0.0, written again in C++.
 
 > Copyright 2023 RotorPy Authors
 >

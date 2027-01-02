@@ -47,7 +47,7 @@ export function objectivePlan(engine: KestrelModule, draft: Plan, request: Reque
   const { goal, minutes, reserve, coverage } = request;
   const inspect = goal === "inspect";
   const area = (goal === "monitor" && draft.priority ? draft.priority : draft.area).slice() as Rect;
-  // The engine scales the camera strips to the objective (src/commander.cpp).
+  // The engine scales the camera strips to the objective (src/mission/commander.cpp).
   const at = engine.ccall("kl_sweep", "number", ["string", ...Array<string>(10).fill("number")], [goal, minutes, coverage, ...area, draft.count, draft.alt, visibility, relief]) / 8;
   const [count, alt, spacing, passes] = engine.HEAPF64.slice(at, at + 4);
   const intent = { goal, minutes, reserve, coverage, passes };
@@ -99,7 +99,7 @@ export interface Order extends Partial<Request> {
   /** Settings given two different values, so left as they were. */
   clashes: string[];
 }
-/** Read a typed order against the drawn survey area. The phrases it knows are in src/commander.cpp. */
+/** Read a typed order against the drawn survey area. The phrases it knows are in src/mission/commander.cpp. */
 export function readOrder(engine: KestrelModule, text: string, area: Rect): Order {
   return JSON.parse(engine.ccall("kl_order", "string", ["string", "number", "number", "number", "number"], [text, ...area]));
 }

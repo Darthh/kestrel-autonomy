@@ -14,7 +14,7 @@ export interface Page {
   rate(times?: number): number;
 }
 const RATES = [1, 5, 20];
-/** As src/patrol.cpp gives positions on the radio. */
+/** As src/pages/patrol.cpp gives positions on the radio. */
 const where = (x: number, y: number): LatLon => [1.52 + y / 110574, -91.04 + x / 111280];
 const TOP = 41.7; // m/s
 

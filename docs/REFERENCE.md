@@ -306,7 +306,7 @@ The root re-evaluates higher-priority branches every tick and halts lower ones w
 
 ### Choosing where to come down
 
-By default an emergency lands the drone straight down. Over a building that never ends well: the safety monitor holds it a few metres above the roof until the battery is empty. With `safe_landing = 1` a multirotor looks at its onboard map (the height grid, `buildings` and `ground_cover`) and lands on the best ground it can still reach ([`landing_spot.cpp`](../src/landing_spot.cpp)).
+By default an emergency lands the drone straight down. Over a building that never ends well: the safety monitor holds it a few metres above the roof until the battery is empty. With `safe_landing = 1` a multirotor looks at its onboard map (the height grid, `buildings` and `ground_cover`) and lands on the best ground it can still reach ([`landing_spot.cpp`](../src/planning/landing_spot.cpp)).
 
 - **Score.** Every spot on a 5 m grid costs seconds: 1 for each degree of slope and 10 more for each degree past 10°, up to 6 for a building close by, 20 for a road, 30 where people walk, 60 for water, and the flight there. Straight down is scored the same way and wins ties. The launch pad costs only the flight.
 - **Uncertainty.** A spot must be `building_clearance` plus 3σ from every building, inside the fence and outside no-fly zones with the usual margins. Slope and cover are the worst within 3σ.
@@ -1427,7 +1427,7 @@ The motor mapping follows PX4's quad X (the `none_iris` airframe): output 0 fron
 - **MAVSDK.** MAVSDK-Python 3 connects unchanged. Telemetry, parameters, arming, takeoff, offboard velocity and position, geofence upload, go-to and return were flown with it by hand; that check is not in CI.
 - **Mapping.** A plan becomes the scenario keys `waypoints` and `mission_end` (`rtl`, `land` or, with no final item, `hold`, as PX4 loiters at a mission's end), parsed and checked like any scenario. The behavior tree flies them as its Survey leg; at the end it flies home, lands in place, or holds. Return and land commands go through the tree too: RTL latches `rth:operator` in the ReturnToHome branch, land enters the LandInPlace branch (outcome `landed`), so the battery, geofence and fault rules stay in force throughout. The launch prints the scenario lines, so `kestrel_sim` replays the flight.
 - **Clock.** The vehicle waits on its pad, simulation not yet started, until it is armed and told to take off or start the mission; then it runs at `--speed` × real time.
-- **Signing.** `--signing-key FILE` (the 32-byte key as 64 hex digits) turns on [MAVLink 2 message signing](https://mavlink.io/en/guide/message_signing.html). Every frame the vehicle sends is signed: link ID, a 48-bit timestamp in 10 µs units since 2015-01-01 UTC (from the system clock, stepped up by one per frame), and the first 48 bits of SHA-256 over the key, the frame, the link ID and the timestamp. Every frame it reads must be signed with the same key. An unsigned frame, a bad signature, or a timestamp no newer than the last one from the same (system, component, link) stream, or over a minute behind the vehicle's clock for a new stream, is dropped. Each one is logged with its reason and counted in SYS_STATUS: `errors_comm` all of them, `errors_count1` unsigned, `errors_count2` bad signature, `errors_count3` replay. Only a sender whose frame passed becomes the ground station the vehicle answers. SHA-256 is Kestrel's own (`src/sha256.cpp`, checked against the NIST vectors); a signed frame matches pymavlink's byte for byte. Off by default, and nothing changes then.
+- **Signing.** `--signing-key FILE` (the 32-byte key as 64 hex digits) turns on [MAVLink 2 message signing](https://mavlink.io/en/guide/message_signing.html). Every frame the vehicle sends is signed: link ID, a 48-bit timestamp in 10 µs units since 2015-01-01 UTC (from the system clock, stepped up by one per frame), and the first 48 bits of SHA-256 over the key, the frame, the link ID and the timestamp. Every frame it reads must be signed with the same key. An unsigned frame, a bad signature, or a timestamp no newer than the last one from the same (system, component, link) stream, or over a minute behind the vehicle's clock for a new stream, is dropped. Each one is logged with its reason and counted in SYS_STATUS: `errors_comm` all of them, `errors_count1` unsigned, `errors_count2` bad signature, `errors_count3` replay. Only a sender whose frame passed becomes the ground station the vehicle answers. SHA-256 is Kestrel's own (`src/core/sha256.cpp`, checked against the NIST vectors); a signed frame matches pymavlink's byte for byte. Off by default, and nothing changes then.
 
 `scenarios/gcs_mission.cfg` is such a plan (three waypoints, land at the last) and holds its expectations on 20 seeds. A pytest plays the ground station with pymavlink: it checks the new frames byte for byte, uploads a takeoff, two waypoints and a land item, is refused a start before arming, arms, starts, watches GLOBAL_POSITION_INT pass each waypoint and touch down at the land point, sees the disarm, and downloads the plan back.
 
@@ -1445,7 +1445,7 @@ The file has truth and estimated poses and transforms, a 3D scene (route, geofen
 
 A multirotor meets different air at each rotor, and the air changes what the rotor gives. With `rotor_aero` (on by default) every rotor is worked out on its own, 800 times a second, from its own velocity through the air: the airframe's, less the wind, a wake from above, and what the airframe's rotation adds at the end of the arm.
 
-- **Thrust** comes from blade-element momentum theory ([`propeller.cpp`](../src/propeller.cpp)). At a steady rotor speed the default propeller loses 17 % of its thrust climbing at 3 m/s and gains 31 % flying across the air at 10 m/s.
+- **Thrust** comes from blade-element momentum theory ([`propeller.cpp`](../src/vehicle/propeller.cpp)). At a steady rotor speed the default propeller loses 17 % of its thrust climbing at 3 m/s and gains 31 % flying across the air at 10 m/s.
 - **Rotor drag** is proportional to the airspeed in the rotor plane and to rotor speed (`drag_k`, 0.16 /s in a hover). That is what two recorded flights of multirotors this size show: 0.159 for [EuRoC's hexacopter](FLIGHT_LAB.md) and 0.162 for a PX4 quad.
 - **Airframe drag** grows with the square of airspeed (`body_cda`).
 - **Moments** follow from where those forces act: rotors above the centre of mass pitch the nose up in a headwind, rotation is damped, and speeding a rotor up turns the airframe the other way.
@@ -1722,7 +1722,19 @@ The scenario suite uses 5 seeds by default to keep CI quick. The swarm test runs
 │   ├── terrain.hpp             # Procedural terrain, local terrain planes and the terrain-matching particle filter
 │   ├── tracking.hpp            # Ground traffic, vehicle Kalman filter, information-gain tasking
 │   └── vehicle.hpp             # Truth dynamics: drag, wind, tail-sitter attitude, sensors
-├── src/                        # Implementations of the above
+├── src/                        # Implementations of the above, a folder for each domain; the headers stay together, as plug-ins include them
+│   ├── core/                   # Configuration files, SHA-256
+│   ├── world/                  # Ground, buildings, cities, ships, other platforms, and the software camera that draws them
+│   ├── vehicle/                # How an aircraft flies: rotors, propellers, wind, motor faults
+│   ├── sensors/                # What the instruments say of the truth, and how they fail
+│   ├── navigation/             # Where the drone is: the filters, GNSS, jamming, odometry, map matching
+│   ├── perception/             # What else is there: detections, tracks, emitters
+│   ├── planning/               # How to get there: routes, trajectories, found obstacles, places to land
+│   ├── mission/                # What to do next: behavior tree, skills, orders, safety monitor
+│   ├── swarm/                  # Several aircraft: task sharing, formation, avoidance, traffic
+│   ├── comms/                  # Links and other systems: MAVLink, DIS, radio budget, telemetry
+│   ├── simulation/             # The closed loop: scenarios, flights, scores, studies, live sessions
+│   └── pages/                  # The engines behind the web simulators
 ├── tests/                      # GoogleTest unit and closed-loop tests
 ├── scenarios/*.cfg             # 43 scenarios, each with its own expectations
 ├── tools/kestrel_tools/
@@ -1967,7 +1979,7 @@ If no drone is airborne while the intruder is present, the configured `intruder_
 | `lidar`, `lidar_beams`, `lidar_range`, `lidar_sigma` | 0, 8, 120 m, 0.1 m | Lidar fan from straight down to 15° below the nose, one beam every 25 ms; not with `ship` |
 | `landing_target`, `target_fov`, `target_range`, `target_noise`, `target_detect`, `target_rate`, `target_latency` | off, 60°, 30 m, 0.3°, 0.9, 20 Hz, 0.05 s | Precision landing: `irlock` (bearing, scaled by the altimeter) or `apriltag` (bearing and distance) on the pad or deck, seen by a downward camera in that cone and range; guidance steers onto it while tracked |
 
-Expectations (`expect_*`) do not change a flight. `kestrel_sim --check` and `kestrel_swarm --check` print each one as passed or failed and write the metrics to `score.json`; the exit status is 3 when a check fails. They cover outcome, accuracy (`rmse_max`, `max_error_max`, `denied_error_max`, `vertical_error_max`, `yaw_error_max_deg`, `wind_error_max`), decisions and timing (`rth_after_link_loss_max`, `spoof_detected_within`, `imu_fault_within`), safety (`fence_respected`, `min_battery`, `landing_within_3sigma`), ship recovery (`landed_on_deck`, `touchdown_speed_max`, `touchdown_tilt_max_deg`), required `events`, and the ensemble check `anees_in_bounds_min`. The full list is in [`src/scoring.cpp`](../src/scoring.cpp). An unknown `expect_` key is refused before the flight. `anees_in_bounds_min` needs several seeds, so it is only checked with `--seeds`.
+Expectations (`expect_*`) do not change a flight. `kestrel_sim --check` and `kestrel_swarm --check` print each one as passed or failed and write the metrics to `score.json`; the exit status is 3 when a check fails. They cover outcome, accuracy (`rmse_max`, `max_error_max`, `denied_error_max`, `vertical_error_max`, `yaw_error_max_deg`, `wind_error_max`), decisions and timing (`rth_after_link_loss_max`, `spoof_detected_within`, `imu_fault_within`), safety (`fence_respected`, `min_battery`, `landing_within_3sigma`), ship recovery (`landed_on_deck`, `touchdown_speed_max`, `touchdown_tilt_max_deg`), required `events`, and the ensemble check `anees_in_bounds_min`. The full list is in [`src/simulation/scoring.cpp`](../src/simulation/scoring.cpp). An unknown `expect_` key is refused before the flight. `anees_in_bounds_min` needs several seeds, so it is only checked with `--seeds`.
 
 When you reuse an output folder, the simulator clears obsolete scores and optional logs. A single flight's `summary.json` says whether it was scored. Its `score.json` carries the configuration fingerprint and seed in `run_id`. The Python reader ignores scores for unchecked flights and rejects mismatches. A batch with `--check` also writes `ensemble.json`. Use `runner.run_many(..., scores_only=True)` for comparisons that need only the summaries, scores and ensemble statistics.
 

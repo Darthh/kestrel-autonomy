@@ -1,4 +1,4 @@
-// The front line that the V-BAT crosses in Ukraine Sim. The rules of its mission, and where the launcher may stand, are in src/sortie.cpp.
+// The front line that the V-BAT crosses in Ukraine Sim. The rules of its mission, and where the launcher may stand, are in src/pages/sortie.cpp.
 import { HALF, inset } from "./pilot-model.ts";
 
 type Point = [x: number, y: number];

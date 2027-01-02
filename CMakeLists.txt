@@ -35,82 +35,82 @@ if(NOT TARGET Eigen3::Eigen)
 endif()
 
 add_library(kestrel
-  src/bt.cpp
-  src/commander.cpp
-  src/camera_flight.cpp
-  src/companion.cpp
-  src/config.cpp
-  src/daa.cpp
-  src/emitters.cpp
-  src/dis.cpp
-  src/fdi.cpp
-  src/fmcw.cpp
-  src/formation.cpp
-  src/link_budget.cpp
-  src/gnss.cpp
-  src/imm.cpp
-  src/integrity.cpp
-  src/live.cpp
-  src/mapnav.cpp
-  src/mavlink.cpp
-  src/mission.cpp
-  src/nav.cpp
-  src/nav_filter.cpp
-  src/nav_flight.cpp
-  src/yaw_estimator.cpp
-  src/perception.cpp
-  src/patrol.cpp
-  src/pilot.cpp
-  src/aero.cpp
-  src/trainer.cpp
-  src/avoidance.cpp
-  src/planner.cpp
-  src/platform.cpp
-  src/rescue_picture.cpp
-  src/rio.cpp
-  src/propeller.cpp
-  src/rollout.cpp
-  src/rotor.cpp
-  src/safety.cpp
-  src/scenario.cpp
-  src/buildings.cpp
-  src/city.cpp
-  src/route3d.cpp
-  src/obstacle_map.cpp
-  src/lidar_odometry.cpp
-  src/jamming.cpp
-  src/overhead.cpp
-  src/scene.cpp
-  src/scoring.cpp
-  src/landing_spot.cpp
-  src/landing_target.cpp
-  src/sensor_faults.cpp
-  src/sensor_models.cpp
-  src/sensor_recorder.cpp
-  src/sha256.cpp
-  src/ship.cpp
-  src/simulation.cpp
-  src/slam.cpp
-  src/skills.cpp
-  src/sortie.cpp
-  src/study.cpp
-  src/swarm.cpp
-  src/telemetry_log.cpp
-  src/trajectory.cpp
-  src/utm.cpp
-  src/terrain.cpp
-  src/tracking.cpp
-  src/vehicle.cpp
-  src/visual_odometry.cpp)
+  src/core/config.cpp
+  src/core/sha256.cpp
+  src/world/buildings.cpp
+  src/world/city.cpp
+  src/world/platform.cpp
+  src/world/scene.cpp
+  src/world/ship.cpp
+  src/world/terrain.cpp
+  src/vehicle/aero.cpp
+  src/vehicle/fdi.cpp
+  src/vehicle/propeller.cpp
+  src/vehicle/rollout.cpp
+  src/vehicle/rotor.cpp
+  src/vehicle/trainer.cpp
+  src/vehicle/vehicle.cpp
+  src/sensors/camera_flight.cpp
+  src/sensors/fmcw.cpp
+  src/sensors/sensor_faults.cpp
+  src/sensors/sensor_models.cpp
+  src/sensors/sensor_recorder.cpp
+  src/navigation/gnss.cpp
+  src/navigation/integrity.cpp
+  src/navigation/jamming.cpp
+  src/navigation/lidar_odometry.cpp
+  src/navigation/mapnav.cpp
+  src/navigation/nav.cpp
+  src/navigation/nav_filter.cpp
+  src/navigation/rio.cpp
+  src/navigation/slam.cpp
+  src/navigation/visual_odometry.cpp
+  src/navigation/yaw_estimator.cpp
+  src/perception/emitters.cpp
+  src/perception/imm.cpp
+  src/perception/overhead.cpp
+  src/perception/perception.cpp
+  src/perception/tracking.cpp
+  src/planning/landing_spot.cpp
+  src/planning/landing_target.cpp
+  src/planning/obstacle_map.cpp
+  src/planning/planner.cpp
+  src/planning/route3d.cpp
+  src/planning/trajectory.cpp
+  src/mission/bt.cpp
+  src/mission/commander.cpp
+  src/mission/mission.cpp
+  src/mission/pilot.cpp
+  src/mission/safety.cpp
+  src/mission/skills.cpp
+  src/swarm/avoidance.cpp
+  src/swarm/daa.cpp
+  src/swarm/formation.cpp
+  src/swarm/swarm.cpp
+  src/swarm/utm.cpp
+  src/comms/companion.cpp
+  src/comms/dis.cpp
+  src/comms/link_budget.cpp
+  src/comms/mavlink.cpp
+  src/comms/telemetry_log.cpp
+  src/simulation/live.cpp
+  src/simulation/scenario.cpp
+  src/simulation/scoring.cpp
+  src/simulation/simulation.cpp
+  src/simulation/study.cpp
+  src/pages/nav_flight.cpp
+  src/pages/patrol.cpp
+  src/pages/rescue_picture.cpp
+  src/pages/sortie.cpp)
 target_include_directories(kestrel PUBLIC include)
 # Where map_source = atlas:<site> finds the ground station's field maps. For this file only: a path in every
 # command would keep ccache from sharing objects between two checkouts, as CI's regression report has.
-set_source_files_properties(src/mapnav.cpp PROPERTIES COMPILE_DEFINITIONS
+set_source_files_properties(src/navigation/mapnav.cpp PROPERTIES COMPILE_DEFINITIONS
   "KESTREL_ATLAS_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/dashboard/live/assets/atlas\"")
 # These go through every pixel of every frame. Without optimization a flight on camera frames takes ten minutes, and
 # the coverage job gives it four.
 if(NOT MSVC)
-  set_source_files_properties(src/camera_flight.cpp src/visual_odometry.cpp PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
+  set_source_files_properties(src/sensors/camera_flight.cpp src/navigation/visual_odometry.cpp PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:-O2>")
 endif()
 target_link_libraries(kestrel PUBLIC Eigen3::Eigen)
 if(MSVC)
@@ -137,7 +137,7 @@ foreach(app kestrel_sim kestrel_swarm kestrel_study kestrel_utm kestrel_replay k
 endforeach()
 find_package(Threads REQUIRED)  # kestrel_sim --seeds and kestrel_study fly on a thread pool
 # The software city camera, for Python and the tests; the simulator itself does not need it.
-add_library(kestrel_render STATIC src/render.cpp)
+add_library(kestrel_render STATIC src/world/render.cpp)
 target_link_libraries(kestrel_render PUBLIC kestrel Threads::Threads)
 target_link_libraries(kestrel_sim PRIVATE Threads::Threads ${CMAKE_DL_LIBS})  # --plugin
 target_link_libraries(kestrel_study PRIVATE Threads::Threads)
@@ -300,7 +300,7 @@ endif()
 # double-precision FPU, and checked for consistency by the same Monte Carlo test as double.
 if(KESTREL_BUILD_TESTS)
   # The device firmware is included so the float build of what would ship is compiled too.
-  add_library(kestrel_nav_f32 STATIC src/nav.cpp src/nav_filter.cpp firmware/device.cpp)
+  add_library(kestrel_nav_f32 STATIC src/navigation/nav.cpp src/navigation/nav_filter.cpp firmware/device.cpp)
   target_include_directories(kestrel_nav_f32 PUBLIC include firmware)
   target_compile_definitions(kestrel_nav_f32 PUBLIC KESTREL_SCALAR=float)
   target_link_libraries(kestrel_nav_f32 PUBLIC Eigen3::Eigen)

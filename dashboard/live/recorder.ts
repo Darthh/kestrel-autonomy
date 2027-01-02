@@ -4,7 +4,7 @@ import { models } from "./airframes.ts";
 import type { FieldSite } from "./geography.ts";
 import type { Plan } from "./missions.ts";
 
-// The JSON the WebAssembly engine returns (apps/kestrel_live_wasm.cpp, src/live.cpp).
+// The JSON the WebAssembly engine returns (apps/kestrel_live_wasm.cpp, src/simulation/live.cpp).
 // Flags are 1 or 0. Positions are local north/east metres; heights are above the launch datum.
 
 /** A zone row in Layers: [north, east, radius, active from, active until or null, command index or -1]. */

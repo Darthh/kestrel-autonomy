@@ -94,18 +94,34 @@ std::optional<LidarOdometry::Motion> LidarOdometry::add(const LidarTurn& turn, c
   Mat3 axes = Mat3::Identity();
   Vec3 shown = Vec3::Zero();  // information along each axis, 1 / m^2
   double noise = 0.0;         // what tilted planes would show along any axis
+  // The steps move an echo by less and less, so most stay in the cell they were in: it is looked up again only when it changes.
+  struct Found {
+    std::uint64_t key[2] = {~std::uint64_t{0}, ~std::uint64_t{0}};  // the fine cell and the coarse one; at first none
+    const Cell* cell[2] = {};
+  };
+  std::vector<Found> found(echoes.size());
+  const auto planeAt = [&](Found& f, const Vec3& q, int level) {
+    const std::uint64_t key = keyOf(q, level);
+    if (key != f.key[level]) {
+      const auto it = cells_.find(key);
+      f.key[level] = key;
+      f.cell[level] = it != cells_.end() && it->second.plane ? &it->second : nullptr;
+    }
+    return f.cell[level];
+  };
   constexpr int kSteps = 6;
   for (int step = 0; step < kSteps; ++step) {
     Mat6 H = Mat6::Zero();
     Vec6 b = Vec6::Zero();
     m.matched = on_known = 0;
     noise = 0.0;
-    for (const Echo& e : echoes) {
+    for (std::size_t i = 0; i < echoes.size(); ++i) {
+      const Echo& e = echoes[i];
       const Vec3 q = R_ * e.at + p_;
-      auto cell = cells_.find(keyOf(q, 0));
-      if (cell == cells_.end() || !cell->second.plane) cell = cells_.find(keyOf(q, 1));
-      if (cell == cells_.end() || !cell->second.plane) continue;
-      const Cell& c = cell->second;
+      const Cell* cell = planeAt(found[i], q, 0);
+      if (cell == nullptr) cell = planeAt(found[i], q, 1);
+      if (cell == nullptr) continue;
+      const Cell& c = *cell;
       if (!lies(e, c)) continue;
       ++on_known;
       const double r = c.normal.dot(q - c.mean), var = sq(sigma_) + c.off / c.n + c.tilt * (q - c.mean).squaredNorm();

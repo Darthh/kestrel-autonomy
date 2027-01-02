@@ -27,6 +27,16 @@ TEST(Terrain, IsZeroAtHomeAndHasTheRequestedRelief) {
   const double sd = std::sqrt(sum_sq / n - sq(sum / n));
   EXPECT_NEAR(sd, 10.0, 3.0);  // amplitude / 2
   EXPECT_EQ(Terrain().height(123.0, -45.0), 0.0);
+  // No ground is as high as what is said to be over all of it.
+  const Terrain posts(0.0, 1, {0, 4, 1, 9, 2, 30, 5, 0, 3}, 50.0);
+  for (const Terrain* land : {&terrain, &posts}) {
+    double top = 0.0;
+    for (double north = -1000.0; north <= 1000.0; north += 12.5)
+      for (double east = -1000.0; east <= 1000.0; east += 12.5) top = std::max(top, land->height(north, east));
+    EXPECT_GT(top, 5.0);
+    EXPECT_FALSE(land->under(top));
+    EXPECT_TRUE(land->under(200.0));
+  }
 }
 
 TEST(TerrainNav, ConvergesOnTheTrueTrackFromAWrongStart) {

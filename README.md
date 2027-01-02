@@ -234,7 +234,7 @@ The same program scores each simulator on the same flights. Kestrel Autonomy mod
 .
 ├── apps/               # CLIs: kestrel_sim, kestrel_swarm, kestrel_study, kestrel_replay, kestrel_mavlink, kestrel_pilot, kestrel_dis, the Windows app, WebAssembly and Python bindings
 ├── include/kestrel/    # Filter, integrity, mission tree, planner, safety monitor, swarm, perception, live session
-├── src/                # Implementations of the above
+├── src/                # Implementations of the above, a folder for each domain
 ├── tests/              # GoogleTest unit and closed-loop tests
 ├── scenarios/          # Scenario files, each with its own expectations
 ├── tools/kestrel_tools/ # Runner, dashboard, fault combinations, investigator, real-data replay, traceability

@@ -177,7 +177,7 @@ class City:
         return int(self.meta["kinds"][self.row + row][self.col + col])
 
     def read(self):
-        """Unpack the files of the square: src/city.cpp reads what is in them."""
+        """Unpack the files of the square: src/world/city.cpp reads what is in them."""
         inflate = lambda name: zlib.decompress(self.file(name).read_bytes())
         self.map.read_districts(inflate("city.bin"))
         for row, col in np.ndindex(TILES, TILES):

@@ -864,7 +864,7 @@ export class Strike {
 }
 
 const MODES: FlightMode[] = ["normal", "sport", "fpv"];
-/** A flight of the engine (src/sortie.cpp). Its numbers lie in the engine's memory. */
+/** A flight of the engine (src/pages/sortie.cpp). Its numbers lie in the engine's memory. */
 export class Flight<T extends Terrain = Terrain> {
   declare wasm: PilotWasm;
   declare terrain: T;

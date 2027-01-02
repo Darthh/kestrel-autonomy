@@ -1,4 +1,4 @@
-// The people a rescue has found, as the station's shared picture or one aircraft's own. The engine keeps it: src/rescue_picture.cpp.
+// The people a rescue has found, as the station's shared picture or one aircraft's own. The engine keeps it: src/pages/rescue_picture.cpp.
 import type { Cov, Frame, Observation, Recorder } from "./recorder.ts";
 
 /** A detector's report, carried forward to the display time. */

@@ -5,7 +5,7 @@
     python -m kestrel_tools.mass_flight train --out pilot.pt        learn to fly to places by the motors alone
     python -m kestrel_tools.mass_flight check pilot.pt              fly it in Kestrel's own simulator
 
-The physics is Kestrel's rotor model (src/rotor.cpp): motor lag, torques, gyroscopic coupling, rotor drag, wind and
+The physics is Kestrel's rotor model (src/vehicle/rotor.cpp): motor lag, torques, gyroscopic coupling, rotor drag, wind and
 the ground, in single precision. Sensors, navigation, batteries and gusts are left to the full simulator.
 Without a graphics card it runs on the processor (device="cpu").
 """
