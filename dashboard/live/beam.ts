@@ -522,6 +522,7 @@ if (BIG) {
   document.title = BIG.title;
   document.querySelector("h1")!.textContent = BIG.name;
   $("sources-" + AREA).hidden = false;
+  $("sources-usgs").hidden = AREA === "hormuz";
 }
 try {
   const made = new BeamScene(canvas);
