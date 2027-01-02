@@ -120,8 +120,14 @@ class Shape:
         if material not in MATERIALS:
             raise KeyError(material)
         placed = corners @ self.turn.T + self.shift
+        along = np.broadcast_to(np.asarray(along, float), len(placed))
+        while len(tall := np.flatnonzero(np.abs(placed[:, 3] - placed[:, 0]).max(axis=1) > 320)):  # more than the file can hold: a wall in two halves
+            low, up = placed[tall].copy(), placed[tall].copy()
+            low[:, 3] = up[:, 0] = (placed[tall, 0] + placed[tall, 3]) / 2
+            low[:, 2] = up[:, 1] = (placed[tall, 1] + placed[tall, 2]) / 2
+            placed, along = np.concatenate([np.delete(placed, tall, 0), low, up]), np.concatenate([np.delete(along, tall), along[tall], along[tall]])
         foot = float(placed[..., 2].min()) if foot is None else float(foot * self.turn[2, 2] + self.shift[2])
-        self.runs.append((material, self.level, foot, smooth, placed, np.broadcast_to(np.asarray(along, float), len(placed)).copy()))
+        self.runs.append((material, self.level, foot, smooth, placed, along.copy()))
 
     def triangles(self, corners, material, **options):
         corners = np.asarray(corners, float).reshape(-1, 3, 3)
@@ -348,7 +354,7 @@ def pack(models):
             along.append(start)
         words = np.rint(np.concatenate(corners) * STEP)
         if max(np.abs(words).max(), np.abs(words - words[:, :1]).max()) > 32767:
-            raise ValueError("a model may reach 327 m from its middle, and a face from corner to corner; split it")
+            raise ValueError(f"{shape.name if isinstance(shape, Model) else shape}: a model may reach 327 m from its middle, and a face from corner to corner; split it")
         words = words.astype(np.int16)
         columns.append(words[:, 0].T)  # the first corner, and the others as steps from it, which compress well
         columns.append((words[:, 1:] - words[:, :1]).reshape(len(words), 9).T)

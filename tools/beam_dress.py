@@ -15,6 +15,7 @@ SPAN, TILE = 2000, 1000
 NAMES = {name: k for k, name in enumerate(props.PROPS)}
 STREETS = (br.SERVICE, br.LOCAL, br.STREET, br.AVENUE)  # and in Cuba the paths, as many lanes of Old Havana are closed to cars
 CUBA, KEYS, MAINLAND = "cuba", "keys", "mainland"
+GULF = "gulf"                   # Hormuz Sim, all of it
 
 
 def region(north):
@@ -112,7 +113,7 @@ class Tile:
         for home, shape in zip(self.homes, self.shapes):
             ring, base, top, *_ = home
             if self.rng.random() < 0.97 and top - base > 2.2 and shape.area > 24 and not home[4]:
-                (self.cuban if self.where == CUBA else self.floridian)(home, shape)
+                {CUBA: self.cuban, GULF: self.gulf}.get(self.where, self.floridian)(home, shape)
         return self.pack()
 
     def walls(self, ring):
@@ -185,6 +186,41 @@ class Tile:
             if rng.random() < share and all(math.dist(p, q) > 3.4 for q in kept):
                 kept.append(p)
                 self.put(name, p, turn, top)
+
+    def gulf(self, home, shape):
+        """Flat roofs with their stair hut, water tanks and air conditioners, units on the walls of older blocks, shops under awnings, and oleanders
+        round the villas."""
+        ring, base, top, rise, _, seed = home
+        rng, high, size = self.rng, top - base, shape.area
+        villa = size < 700 and high < 11
+        fronts = [w for w in self.walls(ring) if w[4] is not None]
+        front = max(fronts, key=lambda w: w[3] - w[4]) if fronts else None
+        if not rise and high > 2.8:
+            turn = np.array(ring[1] - ring[0]) / max(0.1, math.dist(ring[0], ring[1]))
+            flat = [("stairhut", 0.8 if high > 5 and size > 90 else 0), ("cistern", 0.55), ("watertank", 0.5)] + [("rooftop", 0.85)] * (0 if villa else min(14, 1 + round(size / 300)))
+            if villa:
+                flat += [("condenser", 0.6)] * 2
+            kept = []
+            for (name, share), p in zip(flat, self.on_roof(shape, len(flat), 1.8 if villa else 2.6)):
+                if rng.random() < share and all(math.dist(p, q) > (3.0 if villa else 5.2) for q in kept):
+                    kept.append(p)
+                    self.put(name, p, turn, top, 1.0 if villa else rng.choice([0.75, 1.0, 1.3]))
+        if 11 < high < 40 and seed % 3 == 0:  # older flats, with a unit in the wall of many a room
+            floors = max(1, round(high / 3.5))
+            for a, along, out, long, _, _ in self.walls(ring):
+                for f in range(1, min(floors, 8)):
+                    for u in np.arange(1.6, long - 1, 4.4):
+                        if rng.random() < 0.3:
+                            self.put("windowunit", a + along * u, out, base + f * high / floors, 1.0, 0.8)
+        if villa:
+            for a, along, out, long, _, _ in self.walls(ring):
+                for _ in range(rng.integers(0, 2) if long > 5 else 0):
+                    self.put(("shrub", "shrub2", "flowers")[rng.integers(3)], a + along * rng.uniform(0, long) + out * rng.uniform(1.0, 2.0), (math.cos(seed), math.sin(seed)), None, rng.choice([0.9, 1.2, 1.5]), 0.0, 0.6)
+        elif front and front[4] > 1.8 and high < 40 and front[3] > 6 and rng.random() < 0.45:
+            a, along, out, long, _, _ = front
+            n = min(9, int(long / 4.2))
+            for k in range(n):
+                self.put("awning" if seed % 2 else "awning2", a + along * long * (k + 0.5) / n, out, base, 1.0, 1.8)
 
     def floridian(self, home, shape):
         ring, base, top, rise, _, seed = home

@@ -1,5 +1,5 @@
-// Whose sea it is on Florida Sim's large map: each country's waters to 12 nautical miles off its coast, the international waters
-// beyond them, and the lines agreed between the countries. tools/build_florida.py writes borders.json.
+// Whose sea it is on the large maps of Florida Sim and Hormuz Sim: each country's waters to 12 nautical miles off its coast, the international waters
+// beyond them, and the lines agreed between the countries. tools/build_florida.py and tools/build_hormuz.py write borders.json.
 
 /** Closed lines or one open line, as east and north in metres, one after the other. */
 type Line = number[];
@@ -13,19 +13,32 @@ export interface Borders {
   /** What lies beyond each country's waters: international waters, in its exclusive economic zone. */
   beyond: Zone[];
   lines: { between: [string, string]; points: Line }[];
+  /** The map they belong to, by which their names are placed. */
+  map: string;
 }
-const TINTS: Record<string, string> = { "United States": "80,150,255", Cuba: "255,92,92", Bahamas: "60,214,190" };
-const OF: Record<string, string> = { "United States": "US", Cuba: "Cuban", Bahamas: "Bahamian" };
+const TINTS: Record<string, string> = {
+  "United States": "80,150,255", Cuba: "255,92,92", Bahamas: "60,214,190", "United Arab Emirates": "60,214,140", Oman: "255,170,70", Iran: "255,92,92",
+  "Abu Musa and the Tunbs": "210,140,255",
+};
+const OF: Record<string, string> = {
+  "United States": "US", Cuba: "Cuban", Bahamas: "Bahamian", "United Arab Emirates": "UAE", Oman: "Omani", Iran: "Iranian", "Abu Musa and the Tunbs": "Disputed",
+};
 /** Names of the waters, and where they stand. */
-const LABELS: [text: string, x: number, y: number][] = [
-  ["US WATERS", -62000, 22500], ["CUBAN WATERS", -48000, -108500], ["BAHAMIAN WATERS", 88500, -22000],
-  ["INTERNATIONAL WATERS", -58000, -21000], ["INTERNATIONAL WATERS", -30000, -76000], ["INTERNATIONAL WATERS", -72000, 104000],
-];
+const LABELS: Record<string, [text: string, x: number, y: number][]> = {
+  florida: [
+    ["US WATERS", -62000, 22500], ["CUBAN WATERS", -48000, -108500], ["BAHAMIAN WATERS", 88500, -22000],
+    ["INTERNATIONAL WATERS", -58000, -21000], ["INTERNATIONAL WATERS", -30000, -76000], ["INTERNATIONAL WATERS", -72000, 104000],
+  ],
+  hormuz: [
+    ["IRANIAN WATERS", -20000, 76000], ["UAE WATERS", -84000, -78000], ["OMANI WATERS", 47000, 47000], ["OMANI WATERS", 70000, -126000],
+    ["INTERNATIONAL WATERS", -20000, 8000], ["INTERNATIONAL WATERS", 95000, -60000],
+  ],
+};
 
 export async function readBorders(path: string): Promise<Borders> {
   const response = await fetch(path + "borders.json");
   if (!response.ok) throw new Error(`Could not load the borders (${response.status})`);
-  return (await response.json()) as Borders;
+  return { ...((await response.json()) as Borders), map: path.split("/").at(-2)! };
 }
 
 /** Whether a point lies inside outlines and outside their holes. */
@@ -78,7 +91,7 @@ export function drawBorders(c: CanvasRenderingContext2D, borders: Borders, x: (e
   c.strokeStyle = "#ffd34d";
   c.stroke();
   c.setLineDash([]);
-  for (const [text, east, north] of LABELS) {
+  for (const [text, east, north] of LABELS[borders.map] ?? []) {
     const [tx, ty] = [x(east), y(north)];
     if (tx > 0 && tx < wide && ty > 0 && ty < high) write(text, tx, ty, `600 ${text.startsWith("INT") ? 13 : 11}px "IBM Plex Mono",monospace`);
   }

@@ -26,6 +26,17 @@ export const COURSES: Record<string, Course[]> = {
       [-85910, -125690, 100], [-85752, -125082, 75],
     ] },
   ],
+  hormuz: [
+    // Through the Dubai Frame, along the beaches to Burj Al Arab, over the Palm and round Atlantis to Ain Dubai.
+    { id: "dubai-1", name: "Dubai Coast", radius: 26, rings: [
+      [-64114, -87030, 78], [-64447, -87866, 72], [-65400, -87900, 110], [-69700, -88700, 60], [-72700, -92700, 45], [-75000, -96000, 45], [-76620, -97460, 90], [-77600, -99500, 60], [-81000, -100900, 130],
+      [-82790, -98850, 160], [-84700, -101600, 70], [-83020, -104640, 130],
+    ] },
+    // Along Khor ash Sham between the cliffs of Musandam.
+    { id: "fjords-1", name: "Musandam Fjords", radius: 30, rings: [
+      [31060, 20720, 45], [33460, 21720, 40], [35000, 21300, 40], [35860, 19500, 45], [37060, 18320, 45], [39460, 18920, 50], [41260, 20200, 40], [43060, 20420, 40], [45460, 20320, 45], [46660, 20120, 60],
+    ] },
+  ],
   "san-diego": [
     // Up Broadway between the towers, down into Petco Park, over the Convention Center and the Rady Shell, between the Grand Hyatt's
     // two towers and across the deck of USS Midway.

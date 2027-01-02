@@ -87,7 +87,7 @@ test("a place with a lighthouse, a stadium or a pier is found by what it has", (
   const sights = sightSpots(places);
   assert.deepEqual(Object.keys(places.sights).filter((kind) => !KINDS.includes(kind)), []);
   assert.deepEqual(KINDS.slice(4), Object.keys(places.sights), "in the same order in both files");
-  assert.ok(sights.length > 4000 && sights.every(({ name, at: [lat, lon] }) => name && lat > 22 && lat < 34 && lon < -80 && lon > -118));
+  assert.ok(sights.length > 4000 && sights.every(({ name, at: [lat, lon] }) => name && lat > 22 && lat < 34 && ((lon < -80 && lon > -118) || (lon > 54 && lon < 58))));
   assert.equal(findPlaces([...sights, { name: "Key West Lighthouse", kind: "landmark", at: [24.5505, -81.8007] }], [24.55, -81.8], { kind: "lighthouse" }).found[0].name, "Key West Lighthouse");
   assert.match(findPlaces(sights, DOWNTOWN, { kind: "stadium" }).found[0].name, /Petco Park/);
   assert.match(findPlaces(sights, DOWNTOWN, { search: "coronado", kind: "bridge" }).found[0].name, /Coronado Bridge/);

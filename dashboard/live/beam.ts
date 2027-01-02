@@ -13,6 +13,8 @@ import { BeamScene, LOADS } from "./beam-scene.ts";
 import type { Shot, View } from "./beam-scene.ts";
 import { drawCompass, wheeled } from "./compass.ts";
 import * as loading from "./loading.ts";
+import { LARGE } from "./beam-large.ts";
+import type { Large } from "./beam-large.ts";
 
 /** The areas, by their folders, and a few views of each. The first view opens. The tags on the map lead everywhere else. */
 const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
@@ -50,12 +52,31 @@ const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
     "Casablanca Shipyard": { target: [-83018, -125060, 5], yaw: 2.6, pitch: 0.4, distance: 620 },
     Varadero: { target: [28391, -123707, 5], yaw: 0.9, pitch: 0.34, distance: 2600 },
   } },
+  hormuz: { name: "Hormuz Sim", views: {
+    "Dubai Airport": { target: [-57928, -86009, 10], yaw: 4.13, pitch: 0.24, distance: 2700 },
+    "Burj Khalifa": { target: [-67110, -92092, 260], yaw: 0.9, pitch: 0.16, distance: 1900 },
+    "Burj Al Arab": { target: [-76096, -98238, 110], yaw: 2.5, pitch: 0.2, distance: 900 },
+    "Palm Jumeirah": { target: [-81189, -100400, 10], yaw: 5.5, pitch: 0.52, distance: 6200 },
+    "Dubai Marina": { target: [-80700, -104618, 90], yaw: 0.75, pitch: 0.2, distance: 2600 },
+    "Dubai Frame": { target: [-64448, -87868, 60], yaw: 3.5, pitch: 0.2, distance: 900 },
+    "Dubai Creek": { target: [-64470, -84650, 10], yaw: 2.5, pitch: 0.34, distance: 1900 },
+    "The World": { target: [-78097, -89287, 5], yaw: 2.4, pitch: 0.55, distance: 9000 },
+    "Jebel Ali Port": { target: [-89334, -112483, 15], yaw: 0.9, pitch: 0.34, distance: 3200 },
+    "Sharjah": { target: [-55875, -76878, 20], yaw: 0.9, pitch: 0.32, distance: 2600 },
+    "Jebel Jais": { target: [20033, -9180, 1250], yaw: 0.6, pitch: 0.3, distance: 9000 },
+    "Khasab": { target: [30885, 18539, 20], yaw: 2.4, pitch: 0.3, distance: 4200 },
+    "Musandam Fjords": { target: [45968, 21132, 60], yaw: 0.4, pitch: 0.34, distance: 9000 },
+    "Fujairah": { target: [42337, -96500, 15], yaw: 0.1, pitch: 0.3, distance: 4200 },
+    "Shipping Lanes": { target: [55650, 54700, 10], yaw: 2.5, pitch: 0.17, distance: 2300 },
+    "Hormuz Island": { target: [51581, 116500, 40], yaw: 0.1, pitch: 0.4, distance: 5200 },
+    "Bandar Abbas": { target: [33197, 127000, 20], yaw: 0.0, pitch: 0.3, distance: 3600 },
+  } },
 };
 const asked = new URLSearchParams(location.search).get("area") ?? "";
 const AREA = Object.hasOwn(AREAS, asked) ? asked : "san-diego";
 const PLACES = AREAS[AREA].views;
-/** It is a simulator of its own by name, on the same page. */
-const FLORIDA = AREA === "florida";
+/** Florida Sim and Hormuz Sim are simulators of their own by name, on the same page. */
+const BIG = LARGE[AREA] as Large | undefined;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("city"),
@@ -277,7 +298,7 @@ function bearings({ forward }: Shot) {
 /** Open or close the large map, on M. A flight goes on below it. */
 function unfold(open = $("map").hidden) {
   $("map").hidden = !open;
-  if (open && FLORIDA) {
+  if (open && BIG) {
     chart.centre(self().x, self().y); // it is higher than the map can show at once
     void claim();
   }
@@ -306,7 +327,7 @@ function charted() {
       const place = spot(...at);
       return place ? [{ name, x: place[0], y: place[1], small: list === TOWNS }] : [];
     }));
-  mini = new Chart($<HTMLCanvasElement>("mini-map"), area, towns, FLORIDA ? 24000 : 8000, redraw);
+  mini = new Chart($<HTMLCanvasElement>("mini-map"), area, towns, BIG ? 24000 : 8000, redraw);
   chart = new Chart($<HTMLCanvasElement>("chart"), area, towns, area.meta.size[0], redraw);
   zoomable(mini, (factor) => mini.zoom(factor));
   // The wheel zooms about the pointer, the buttons and keys about oneself.
@@ -338,7 +359,10 @@ function charted() {
 /** The hangar's aircraft fly over the detailed cities. The map's own camera waits meanwhile. */
 function fleet() {
   const world = { half: half(), ground: (x: number, y: number) => scene.height(x, y), parts: (x: number, y: number) => scene.over(x, y), water: (x: number, y: number) => scene.wet(x, y) };
-  const begin = () => ({ place: [goal.target[0], goal.target[1]] as [number, number], yaw: goal.yaw });
+  const begin = (hovers: boolean) => {
+    const { at, heading } = BIG?.spawn ?? {};
+    return at && !hovers ? { place: scene.area.place(...at), yaw: (heading! * Math.PI) / 180 } : { place: [goal.target[0], goal.target[1]] as [number, number], yaw: goal.yaw };
+  };
   cockpit = new Cockpit(scene, world, COURSES[AREA], begin, () => {
     const { flight } = cockpit;
     const flying = !$("flight").hidden;
@@ -359,17 +383,17 @@ function fleet() {
   const landmark = (name: string) => spot(...LANDMARKS.find((l) => l.name === name)!.at);
   people = new People(scene, world, AREA, landmark, (p, distance) => visit({ target: p, yaw: goal.yaw, pitch: 0.3, distance }));
   cockpit.others = () => [...people.pilots.values()].flatMap((pilot) => pilot.flight ?? []);
-  if (FLORIDA) {
+  if (BIG?.bombs) {
     const falls = (bombs = cockpit.bombs = new Bombs(scene, world, (at) => people.strike(at), (metres) => cockpit.sound.boom(metres)));
     people.struck = (at, ago) => {
       falls.hit(at, performance.now() - ago);
       redraw();
     };
   }
-  assist(scene, world, cockpit, () => [view.target[0], view.target[1]], FLORIDA);
+  assist(scene, world, cockpit, () => [view.target[0], view.target[1]]);
   const inside = window !== top;
   for (const signIn of [$<HTMLAnchorElement>("sign-in"), $<HTMLAnchorElement>("enlist-link")]) {
-    signIn.href = "../sign-in.html?next=" + encodeURIComponent(inside ? (FLORIDA ? "live/#florida-sim" : "live/#kestrelbeam") : "live/beam.html" + location.search);
+    signIn.href = "../sign-in.html?next=" + encodeURIComponent(inside ? "live/#" + (BIG?.tab ?? "kestrelbeam") : "live/beam.html" + location.search);
     if (inside) signIn.target = "_top";
   }
   setInterval(idle, 100);
@@ -458,7 +482,7 @@ function listen() {
     });
   }
   $("guide").hidden = false;
-  $("where").textContent = `${FLORIDA ? "Miami to Havana" : AREAS[AREA].name}, ${scene.area.meta.size.map((v) => v / 1000).join(" × ")} km`;
+  $("where").textContent = `${BIG?.reach ?? AREAS[AREA].name}, ${scene.area.meta.size.map((v) => v / 1000).join(" × ")} km`;
   // The other area opens in a fresh page, which frees this one's graphics memory.
   for (const [key, { name }] of Object.entries(AREAS)) $("area").append(new Option(name, key, false, key === AREA));
   $("area").onchange = () => location.replace("?area=" + $<HTMLSelectElement>("area").value);
@@ -491,13 +515,13 @@ function arrive() {
 }
 
 loading.name(
-  FLORIDA ? "Florida Sim" : "KestrelBeam",
+  BIG?.name ?? "KestrelBeam",
   `assets/beam/${AREA}/whole-small.webp`
 );
-if (FLORIDA) {
-  document.title = "Florida Sim | Fly from Homestead, Florida, to Havana, Cuba";
-  document.querySelector("h1")!.textContent = "Florida Sim";
-  $("sources").hidden = false;
+if (BIG) {
+  document.title = BIG.title;
+  document.querySelector("h1")!.textContent = BIG.name;
+  $("sources-" + AREA).hidden = false;
 }
 try {
   const made = new BeamScene(canvas);

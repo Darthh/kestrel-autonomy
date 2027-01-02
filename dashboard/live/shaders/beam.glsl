@@ -430,12 +430,14 @@ void main() {
 //// cityFragment
 in vec3 world, bary, wall;
 flat in vec3 normal, kind;
-uniform bool tropics; // Florida Sim: Cuba lies south of its middle, the Keys up to 95 km north of it, and then the mainland
+uniform int region;   // 1 Florida Sim: Cuba lies south of its middle, the Keys up to 95 km north of it, and then the mainland. 2 Hormuz Sim
 out vec4 color;
 // The paints of Havana, of the wooden houses in the Keys and of Homestead's stucco, and those of shutters.
 const vec3 HAVANA[10] = vec3[10](vec3(.80,.66,.42),vec3(.60,.71,.75),vec3(.63,.74,.65),vec3(.81,.63,.57),vec3(.84,.78,.65),vec3(.78,.53,.43),vec3(.82,.80,.75),vec3(.66,.64,.59),vec3(.48,.66,.66),vec3(.86,.77,.52));
 const vec3 KEYS[10] = vec3[10](vec3(.86,.86,.84),vec3(.88,.88,.85),vec3(.84,.85,.85),vec3(.87,.83,.68),vec3(.71,.80,.85),vec3(.72,.82,.76),vec3(.87,.75,.70),vec3(.86,.86,.83),vec3(.74,.75,.74),vec3(.80,.78,.86));
 const vec3 STUCCO[10] = vec3[10](vec3(.84,.78,.66),vec3(.87,.85,.80),vec3(.86,.74,.62),vec3(.86,.80,.62),vec3(.80,.62,.53),vec3(.76,.78,.70),vec3(.84,.83,.80),vec3(.78,.70,.60),vec3(.83,.69,.60),vec3(.72,.77,.80));
+// Dubai's render, stone and white paint, and the earth colours of the towns across the strait.
+const vec3 GULF[10] = vec3[10](vec3(.88,.84,.76),vec3(.84,.77,.65),vec3(.90,.88,.84),vec3(.80,.71,.58),vec3(.86,.80,.69),vec3(.76,.68,.57),vec3(.91,.89,.86),vec3(.82,.75,.66),vec3(.74,.64,.52),vec3(.87,.82,.74));
 const vec3 LEAF[6] = vec3[6](vec3(.17,.34,.27),vec3(.18,.32,.47),vec3(.33,.21,.14),vec3(.74,.74,.70),vec3(.24,.47,.48),vec3(.44,.36,.26));
 // How much of a pixel falls inside the bars of width w centred in each unit cell.
 float bars(float x,float w) {
@@ -453,6 +455,7 @@ void main() {
   vec3 rgb, emit = vec3(0), n = normal;
   vec3 image = photoAt(world.xy);
   float a = hash(vec3(seed,1.,7.)), b = hash(vec3(seed,2.,7.));
+  bool tropics = region==1, gulf = region==2;
   if (kind.z>.5) {
     // Aerial photos lean tall roofs away from the camera, so towers get a plain gravel roof.
     vec3 plain = mix(vec3(.42,.41,.4),vec3(.66,.65,.62),a)*(.9+.2*noise(world.xy*.35));
@@ -482,12 +485,12 @@ void main() {
       } else rgb *= 1.-close*.2*smoothstep(.72,.98,course)*(1.-smoothstep(.2,.7,fwidth(world.z*4.2)));
     } else {
       rgb *= 1.+close*.16*(noise(world.xy*9.)-.5);
-      if (tropics) {
+      if (region>0) {
         // Sheets of roofing with their seams, stains where rain stands, and patches.
         vec2 q = mat2(cos(a*6.),sin(a*6.),-sin(a*6.),cos(a*6.))*world.xy;
         float mid = 1.-smoothstep(160.,700.,far), stain = noise(q*.23)*.65+noise(q*.9)*.35;
         rgb *= 1.-mid*.17*smoothstep(.4,.8,stain)-close*.13*smoothstep(.47,.5,abs(fract(q.x)-.5))*(1.-smoothstep(.2,.6,fwidth(q.x)));
-        rgb = mix(rgb,world.y<0. ? vec3(.52,.36,.29) : vec3(.74),mid*.3*step(.85,hash(vec3(floor(q*vec2(.21,.13)),seed))));
+        rgb = mix(rgb,tropics && world.y<0. ? vec3(.52,.36,.29) : vec3(.74),mid*.3*step(.85,hash(vec3(floor(q*vec2(.21,.13)),seed))));
       }
     }
   } else if (seed<.5) {
@@ -502,6 +505,7 @@ void main() {
     bool cuba = tropics && world.y<0., keys = tropics && !cuba && world.y<95000.;
     int shade = int(a*9.99);
     if (tropics) paint = cuba ? HAVANA[shade] : keys ? KEYS[shade] : STUCCO[shade];
+    if (gulf) paint = GULF[shade];
     if (tall>38.) paint = mix(paint,vec3(.62,.63,.63),.55);
     float floors = max(1.,round(tall/3.5)), bays = max(1.,round(wall.z/(glass ? 1.7 : 2.6+2.*b)));
     vec2 grid = vec2(wall.x/max(wall.z,.1)*bays,wall.y/max(tall,.1)*floors);
@@ -546,7 +550,7 @@ void main() {
       float board = wall.y/.17;
       rgb *= 1.-close*.2*smoothstep(.78,1.,fract(board))*(1.-smoothstep(.3,.9,fwidth(board)));
       rgb = mix(rgb,vec3(.88),close*(1.-step(.16,min(wall.x,wall.z-wall.x))));
-    } else if (tropics && !glass) rgb = mix(rgb,vec3(.86,.85,.82),mid*smoothstep(tall-.32,tall-.28,wall.y)); // a white edge below the roof
+    } else if (region>0 && !glass) rgb = mix(rgb,vec3(.86,.85,.82),mid*smoothstep(tall-.32,tall-.28,wall.y)); // a white edge below the roof
     rgb = mix(rgb,mix(vec3(.84,.83,.79),paint*1.12,cuba ? .5 : 0.),around*mid);
     rgb = mix(rgb,shutter*slats,leaf*mid);
     rgb = mix(rgb,inside,pane);

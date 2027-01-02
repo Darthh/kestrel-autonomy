@@ -74,5 +74,5 @@ async function floating(area: string) {
   return found;
 }
 
-for (const area of ["san-diego", "north-county", "florida"])
+for (const area of ["san-diego", "north-county", "florida", "hormuz"])
   test(`no piece of a landmark floats in ${area}`, async () => assert.deepEqual(await floating(area), []));

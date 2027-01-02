@@ -161,7 +161,7 @@ test("the ground of each tile joins its neighbours' and the coarse ground", () =
 });
 
 test("no tile in reach is left out of those looked at for a picture", async () => {
-  for (const area of [south.area, await Area.read("florida")]) {
+  for (const area of [south.area, await Area.read("florida"), await Area.read("hormuz")]) {
     const all = Array.from({ length: area.cols * area.rows }, (_, tile) => tile),
       [east, north] = area.meta.size.map((v) => v / 2);
     for (let k = 0; k < 24; k++) {
@@ -201,7 +201,7 @@ test("the sun rises in the east, stands in the south at noon and fills the shado
 
 test("KestrelBeam sits after the other sims, and the master lights sit left of the survey lanes", () => {
   const page = file("index.html").toString();
-  assert.match(page, /data-go="ukraine-sim">Ukraine Sim<\/button>\s*<button data-go="v-bat-sim">V-BAT Sim<\/button>\s*<button data-go="florida-sim">Florida Sim<\/button>\s*<button data-go="kestrelbeam">KestrelBeam</);
+  assert.match(page, /data-go="ukraine-sim">Ukraine Sim<\/button>\s*<button data-go="v-bat-sim">V-BAT Sim<\/button>\s*<button data-go="florida-sim">Florida Sim<\/button>\s*<button data-go="hormuz-sim">Hormuz Sim<\/button>\s*<button data-go="kestrelbeam">KestrelBeam</);
   const order = ['</header>', 'id="masterWarning"', 'id="masterCaution"', "Survey lanes</small>"].map((s) => page.indexOf(s));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
 });

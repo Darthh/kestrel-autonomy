@@ -21,7 +21,7 @@ const OWN = 100,
 const BLOCK = 40,
   WIDE_BLOCK = 20;
 /** The land around an area: a folder like its own. Both of San Diego's share one. */
-const AROUND: Record<string, string> = { florida: "florida-around" };
+const AROUND: Record<string, string> = { florida: "florida-around", hormuz: "hormuz-around" };
 /** Low buildings, trees and sharper photos are loaded out to this many metres ahead of the camera, by apart(). A phone gets
  *  less. */
 const NEAR = 5000;
@@ -77,8 +77,8 @@ async function get(url: string) {
   if (!response.ok) throw new Error(`Could not load ${url.split("/").pop()} (${response.status})`);
   return response;
 }
-export const picture = async (url: string, size?: number) =>
-  createImageBitmap(await (await get(url)).blob(), size ? { resizeWidth: size, resizeQuality: "high" } : {});
+const sized = (blob: Blob, size?: number) => createImageBitmap(blob, size ? { resizeWidth: size, resizeQuality: "high" } : {});
+export const picture = async (url: string, size?: number) => sized(await (await get(url)).blob(), size);
 
 /** Whether a ball at a place may be in the picture. */
 type Seen = (x: number, y: number, z: number, reach: number) => boolean;
@@ -409,7 +409,7 @@ export class BeamScene {
       pools: this.link(shader.poolVertex, shader.poolFragment),
     }));
     gl.useProgram(this.programs.city.program);
-    gl.uniform1i(this.programs.city.at("tropics"), Number(name === "florida"));
+    gl.uniform1i(this.programs.city.at("region"), ["", "florida", "hormuz"].indexOf(name));
 
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     // Until fill() brings the photos, dry ground is one colour. No lamp is lit before dusk.
@@ -552,7 +552,7 @@ export class BeamScene {
     const tiles: { quarter: Quarter; away: number }[] = [];
     const reach = Math.max(...this.photos.map(({ limit }) => limit));
     for (const quarter of this.held) if (now - quarter.seen > LINGER && apart(shot, quarter) >= 1.25 * near) this.leave(quarter);
-    // Florida Sim has 94,080 tiles, too many to go through for each picture. apart() is never less than the distance less a tile's reach.
+    // Florida Sim has 94,080 tiles and Hormuz Sim 92,416, too many to go through for each picture. apart() is never less than the distance less a tile's reach.
     for (const tile of area.round(shot.eye[0], shot.eye[1], reach + TILE)) {
       const quarter = this.quarters[tile];
       if (!quarter.kind) continue;
@@ -574,7 +574,7 @@ export class BeamScene {
       for (const [key, away] of wanted) {
         const held = layers.find((layer) => layer?.key === key);
         if (held) held.seen = now;
-        else files.push({ away: away + set.wait, fetch: () => this.photo(area.file(file, key % across, Math.floor(key / across)), set, key, arrived) });
+        else files.push({ away: away + set.wait, fetch: () => this.photo(() => area.picture(file, key % across, Math.floor(key / across)), set, key, arrived) });
       }
     }
     this.nearby.stream(shot, now, files);
@@ -595,7 +595,7 @@ export class BeamScene {
   }
 
   /** Put a photo into the layer that has gone unwanted for longest, or undefined if all are in use. */
-  photo(url: string, { layers, unit, slot, side, px }: Photos, key: number, arrived: () => void) {
+  photo(read: () => Promise<Blob>, { layers, unit, slot, side, px }: Photos, key: number, arrived: () => void) {
     const now = performance.now(),
       idle = (layer: Layer | null) => (!layer ? Infinity : layer.loaded ? now - layer.seen : 0);
     const free = layers.reduce((best, layer, i) => (idle(layer) > idle(layers[best]) ? i : best), 0);
@@ -608,7 +608,7 @@ export class BeamScene {
     const next: Layer = (layers[free] = { key, loaded: false, seen: now });
     const load = async () => {
       try {
-        putPhoto(this.gl, unit, free, await picture(url, px));
+        putPhoto(this.gl, unit, free, await sized(await read(), px));
       } catch (error) {
         layers[free] = null;
         throw error;
@@ -1127,7 +1127,9 @@ export class BeamScene {
       [width, height] = meta.size;
     const coarse = [-width / 2, height / 2, cell, -cell],
       side = (BLOCK * cell) / TILE; // tiles on each side of a block
-    for (const { col, row, middle, reach } of this.blocks) {
+    // On cliffs the corners of the ground's cells would show in its own shadow. There its slopes alone make it light or dark.
+    const cliffs = casting > 0 && meta.maxM > 1500;
+    for (const { col, row, middle, reach } of cliffs ? [] : this.blocks) {
       if (!seen(...middle, reach)) continue;
       const away = Math.hypot(middle[0] - eye[0], middle[1] - eye[1], middle[2] - eye[2]) - reach;
       // Where a tile has ground of its own, each is drawn by itself.

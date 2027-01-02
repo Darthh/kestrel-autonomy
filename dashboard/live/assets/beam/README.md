@@ -1,6 +1,6 @@
 # KestrelBeam city data
 
-Two areas of 56 km east to west and 43 km north to south, one above the other, and [Florida Sim](#florida-sim), which is far larger. KestrelBeam opens any of them. The simulator, the station's 3D map and the Python camera use the squares of 8 × 8 km round their launch points.
+Two areas of 56 km east to west and 43 km north to south, one above the other, and [Florida Sim](#florida-sim) and [Hormuz Sim](#hormuz-sim), which are far larger. KestrelBeam opens any of them. The simulator, the station's 3D map and the Python camera use the squares of 8 × 8 km round their launch points.
 
 | Folder | Holds |
 | --- | --- |
@@ -82,8 +82,35 @@ There is no lidar here. Pitched roofs are given to a share of the houses, trees 
 
 [Build script](../../../../tools/build_florida.py): `python tools/build_florida.py CACHE_FOLDER`. It downloads about 2 GB, makes 175 GB of rasters and takes about an hour. `dress` as a second word does the towns' balconies and porches again in a minute.
 
+## Hormuz Sim
+
+`hormuz` is 304 km on each side, round 26.03° N, 55.94° E. `hormuz-around` is the sea and land 20 km round it. [`build_hormuz.py`](../../../../tools/build_hormuz.py) aims the script of Florida Sim at it and builds all of it the way Cuba is built there: on the satellite's 10 m a pixel, with the mapped roads and roofs painted over it. The files are Florida Sim's, with these differences:
+
+- **`height.bin`** takes the place of `height.i16` (`steps` in `site.json`): a point every 100 m, as steps from its neighbours, deflated. Above 20 m heights are rounded to the metre.
+- **The photos of 4 km** have 512 pixels a side where nobody lives.
+
+| What | Source |
+| --- | --- |
+| Photos | The red, green and blue bands of [Sentinel-2](https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a) from March 18 and 20, 2025. The shadows of towers are taken out of the plain by the coast |
+| Ground | The [Copernicus DEM](https://planetarycomputer.microsoft.com/dataset/cop-dem-glo-30), 30 m. In the plains its towers and houses are smoothed out. In the mountains it stays as it is |
+| Buildings, roads and water | Overture Maps and OpenStreetMap |
+| Heights of buildings | The map's for 32,000 buildings in Dubai, among them nearly all towers. Others get that of mapped neighbours of like size, or a usual height |
+| Borders and territorial waters | The [Maritime Boundaries Geodatabase](https://www.marineregions.org/) |
+
+**Houses in Iran.** Open maps have 6,800 buildings in Bandar Abbas, a city of half a million. [`hormuz_infill.py`](../../../../tools/hormuz_infill.py) adds 347,000 plain houses along the residential streets that are mapped, where those lie as close as in a town. They are made up, and so are their heights.
+
+**Landmarks** ([`hormuz.py`](../../../../tools/beam_landmarks/hormuz.py)) are modelled by hand on mapped outlines at published heights, in less detail than San Diego's. Other towers over 95 m get a facade by rule. Every mosque on the map has domes and minarets, whose colours and number are made up. The airliners stand at the mapped gates and the cranes where OpenStreetMap has them. Ships, dhows and containers are made up, and so are the boats in the marinas and the rows of palms.
+
+**Steep ground throws no shadow** here, as the cells of the ground would show in it. Its slopes are lit by the way they face.
+
+`python tools/build_hormuz.py CACHE_FOLDER` rebuilds it: about 3 GB of downloads, 130 GB of rasters that can go afterwards, and under an hour.
+
+## Bundles
+
+The repository has a file for each tile. On the site, the tiles of Florida Sim and Hormuz Sim come in bundles of 2 × 2 to 4 × 4, which [`bundles.py`](../../../../tools/kestrel_tools/bundles.py) makes when the site is built, as Cloudflare's free plan takes 20,000 files. `bundles` in the site's `site.json` says how many tiles each holds.
+
 ## Licences
 
-USGS photos, terrain and lidar are in the public domain. The buildings, streets and water contain data from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and Microsoft through the Overture Maps Foundation, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). `around` contains modified Copernicus Sentinel data 2024, and `florida` and `florida-around` contain modified Copernicus Sentinel data 2023 to 2026. The ground of Cuba was produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. Its building heights come from Open Buildings 2.5D Temporal by Google, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The sea borders come from the Flanders Marine Institute, Maritime Boundaries Geodatabase, as of December 2026, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cut to the map and simplified.
+USGS photos, terrain and lidar are in the public domain. The buildings, streets and water contain data from © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and Microsoft through the Overture Maps Foundation, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). `around` contains modified Copernicus Sentinel data 2024, `florida` and `florida-around` contain modified Copernicus Sentinel data 2023 to 2026, and `hormuz` and `hormuz-around` contain modified Copernicus Sentinel data 2025. The ground of Cuba and of Hormuz Sim was produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. Its building heights come from Open Buildings 2.5D Temporal by Google, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The sea borders come from the Flanders Marine Institute, Maritime Boundaries Geodatabase, as of December 2026, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cut to the map and simplified.
 
 [Build script](../../../../tools/build_beam_city.py). `python tools/build_beam_city.py CACHE_FOLDER san-diego` rebuilds one area, and `--keep-pictures` rebuilds it without its photos, which is enough after a change to a landmark. `python tools/build_beam_detail.py CACHE_FOLDER san-diego` then draws its roads.

@@ -1,8 +1,10 @@
-// Kestrel, the assistant, over KestrelBeam and Florida Sim: what it is told of the flight, where it looks for places and buildings, and
+// Kestrel, the assistant, over KestrelBeam, Florida Sim and Hormuz Sim: what it is told of the flight, where it looks for places and buildings, and
 // how it flies there.
 import { Autopilot, leg } from "./autopilot.ts";
 import type { Field, Sight } from "./autopilot.ts";
 import { TILE, readBlock } from "./beam-area.ts";
+import { LARGE } from "./beam-large.ts";
+import type { Large } from "./beam-large.ts";
 import { HASTE } from "./beam-cockpit.ts";
 import type { Cockpit } from "./beam-cockpit.ts";
 import type { World } from "./beam-flight.ts";
@@ -28,8 +30,9 @@ export function called(text: string) {
   return fits.sort(([a, one], [b, other]) => Number(b === asked) - Number(a === asked) || one.length - other.length)[0]?.[0];
 }
 
-export function assist(scene: BeamScene, world: World, cockpit: Cockpit, looking: () => [number, number], florida: boolean) {
+export function assist(scene: BeamScene, world: World, cockpit: Cockpit, looking: () => [number, number]) {
   const { area } = scene,
+    large = LARGE[area.name] as Large | undefined,
     spots: Spot[] = [[LANDMARKS, "landmark"], [CITIES, "town"], [TOWNS, "town"]].flatMap(([list, kind]) =>
       (list as typeof TOWNS).filter(({ at }) => area.has(...area.place(...at))).map(({ name, at }) => ({ name, at, kind: kind as Spot["kind"] })));
   /** The airfields and beaches of this map, once they are asked for. */
@@ -101,9 +104,7 @@ export function assist(scene: BeamScene, world: World, cockpit: Cockpit, looking
   }
   async function readCottages(tile: number) {
     const [x, y] = area.middle(tile),
-      response = await fetch(area.file("block", tile % area.cols, Math.floor(tile / area.cols)));
-    if (!response.ok) throw new Error("Part of the map did not load.");
-    const { part } = await readBlock(await response.arrayBuffer(), x, y, tile),
+      { part } = await readBlock(await area.load("block", tile % area.cols, Math.floor(tile / area.cols)), x, y, tile),
       solid = new Blocks(part.city, part.span);
     return { list: shifted(buildings(part.city, solid), x, y), parts: (u: number, v: number) => solid.parts(u - x, v - y) };
   }
@@ -164,10 +165,8 @@ export function assist(scene: BeamScene, world: World, cockpit: Cockpit, looking
   // --- the tools
 
   kestrel({
-    sim: florida ? "florida" : "kestrelbeam",
-    ideas: florida
-      ? ["Take control and cruise around", "Find a place with a lighthouse", "How far is Havana from here?"]
-      : ["Take control and cruise around", "Fly me to the nearest 5-story building by a beach", "Land with 20% battery left at the nearest airport"],
+    sim: large ? (area.name as "florida" | "hormuz") : "kestrelbeam",
+    ideas: large?.ideas ?? ["Take control and cruise around", "Fly me to the nearest 5-story building by a beach", "Land with 20% battery left at the nearest airport"],
     here,
     doing: () => cockpit.auto?.doing ?? "",
     state() {
@@ -187,7 +186,7 @@ export function assist(scene: BeamScene, world: World, cockpit: Cockpit, looking
         ahead: ahead(spots, at, (flight.yaw * 180) / Math.PI, hovers ? 3 : 12),
         ...(auto && { keeps: { height_m: round(auto.up), speed_percent: round(100 * auto.pace) } }),
         home_km: round(home.far / 1000, 2), autopilot: auto?.doing || "off, the pilot flies",
-        ...(florida && { time_speed: cockpit.haste }), ...(cockpit.race && { race: "on" }),
+        ...(large && { time_speed: cockpit.haste }), ...(cockpit.race && { race: "on" }),
       };
     },
     tools: {
@@ -258,7 +257,7 @@ export function assist(scene: BeamScene, world: World, cockpit: Cockpit, looking
       async adjust_flight({ height_m, heading_deg, speed_percent, time_speed }) {
         const done: Record<string, unknown> = {};
         if (time_speed !== undefined) {
-          if (!florida) throw new Error("Time runs at its own speed on this map. Only Florida Sim can run it faster.");
+          if (!large) throw new Error("Time runs at its own speed on this map. Only Florida Sim and Hormuz Sim can run it faster.");
           cockpit.hurry(HASTE.reduce((best, v) => (Math.abs(v - time_speed) < Math.abs(best - time_speed) ? v : best)));
           done.time_speed = cockpit.haste;
         }

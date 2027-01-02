@@ -1,5 +1,5 @@
 // The controls round a flight over KestrelBeam: the hangar to pick from, keys, sticks and gamepad, the instruments and the race.
-import { aircraftFlag, countries, electric, hangarGroup, loadModels, origins, previewModel, specs } from "./airframes.ts";
+import { aircraftFlag, countries, electric, hangarGroup, loadModels, origins, previewModel, proxy, specs } from "./airframes.ts";
 import type { Autopilot } from "./autopilot.ts";
 import { FlightSound } from "./beam-audio.ts";
 import { load, slung } from "./beam-bombs.ts";
@@ -8,6 +8,7 @@ import { sit } from "./beam-cabin.ts";
 import { read } from "./beam-displays.ts";
 import type { Readings } from "./beam-displays.ts";
 import { Chase, Craft, Flight } from "./beam-flight.ts";
+import { LARGE } from "./beam-large.ts";
 import type { Input, World } from "./beam-flight.ts";
 import type { Vec3 } from "./beam-model.ts";
 import { project } from "./beam-labels.ts";
@@ -35,7 +36,7 @@ const KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowLeft
 export class Cockpit {
   declare scene: BeamScene;
   declare world: World;
-  /** Over Florida Sim, where flights can run faster than life. */
+  /** Over a large map, where flights can run faster than life. */
   declare far: boolean;
   declare craft: Craft;
   flight: Flight | null = null;
@@ -49,7 +50,7 @@ export class Cockpit {
   turning = 0;
   /** One of HASTE. */
   haste = 1;
-  declare begin: () => { place: [number, number]; yaw: number };
+  declare begin: (hovers: boolean) => { place: [number, number]; yaw: number };
   declare changed: () => void;
   sound = new FlightSound();
   keys = new Set<string>();
@@ -99,7 +100,7 @@ export class Cockpit {
     $("leave").onclick = () => this.leave();
     $("drop").onclick = () => this.drop();
     // Across the strait one is in a hurry, and no tank or battery is large enough for every aircraft.
-    this.far = scene.area.name === "florida";
+    this.far = scene.area.name in LARGE;
     $("haste").hidden = !this.far;
     loadModels(() => {}, [this.pick], this.far ? slung : undefined).catch(() => {}); // the hangar opens with it, and asks again if it failed
     document.body.classList.toggle("hasty", this.far);
@@ -243,7 +244,7 @@ export class Cockpit {
     }
     if (!wanted()) return;
     this.course = course;
-    if (!this.flight) this.start = this.begin();
+    if (!this.flight) this.start = this.begin(proxy[id] === "multirotor");
     else this.start = { place: [this.flight.p[0], this.flight.p[1]], yaw: this.flight.yaw };
     this.restart(id);
     this.changed();

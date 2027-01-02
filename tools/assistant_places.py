@@ -14,8 +14,8 @@ import urllib.request
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "dashboard/live/assets/places.json"
-# South, west, north, east of KestrelBeam's San Diego County and of Florida Sim.
-BOXES = [(32.60, -117.57, 33.38, -116.96), (22.75, -82.93, 25.80, -80.10)]
+# South, west, north, east of KestrelBeam's San Diego County, of Florida Sim and of Hormuz Sim.
+BOXES = [(32.60, -117.57, 33.38, -116.96), (22.75, -82.93, 25.80, -80.10), (24.67, 54.44, 27.39, 57.45)]
 # Names as the maps have them, for the airfields with a paved runway long enough for a drone or a jet.
 AIRFIELDS = {
     "KSAN": "San Diego Airport", "KNZY": "Naval Air Station North Island", "KMYF": "Montgomery-Gibbs Airport", "KNKX": "Marine Corps Air Station Miramar",
@@ -23,6 +23,9 @@ AIRFIELDS = {
     "KTMB": "Miami Executive Airport", "KHST": "Homestead Air Reserve Base", "KX51": "Homestead General Aviation Airport", "07FA": "Ocean Reef Club Airport", "KMTH": "Marathon Airport",
     "KNQX": "Naval Air Station Key West (Boca Chica)", "KEYW": "Key West International Airport", "MUHA": "José Martí International Airport", "MUSA": "San Antonio de los Baños Airfield",
     "MULB": "Ciudad Libertad Airport", "MUKW": "Kawama Airport", "MUVR": "Varadero Airport",
+    "OMDB": "Dubai International Airport", "OMDW": "Al Maktoum International Airport", "OMSJ": "Sharjah International Airport", "OMRK": "Ras Al Khaimah International Airport",
+    "OMFJ": "Fujairah International Airport", "OMDM": "Al Minhad Air Base", "OOKB": "Khasab Airport", "OIKB": "Bandar Abbas International Airport", "OIKP": "Havadarya Airport",
+    "OIKQ": "Qeshm International Airport", "OIBL": "Bandar Lengeh Airport", "OIBA": "Abu Musa Airport", "OIBS": "Siri Island Airport",
 }  # fmt: skip
 STEP = 150  # m between the points of a beach
 # What people ask for, by the tags that OpenStreetMap has for it. kestrel-tools.ts lists the same kinds.
@@ -79,7 +82,7 @@ def sights(texts: list[str]) -> dict[str, list]:
             continue  # a long coast or a bay that only reaches in
         for kind, tag in KINDS.items():
             key, values = tag.split("=")
-            if tags.get(key) not in values.split("|") or not (name := tags.get("name", "Helipad" if kind == "helipad" else "")):
+            if tags.get(key) not in values.split("|") or not (name := tags.get("name:en") or tags.get("name", "Helipad" if kind == "helipad" else "")):
                 continue
             # The parts of one place have one name.
             found[kind].setdefault((name, round(at["lat"], 2), round(at["lon"], 2)), [name, round(at["lat"], 4), round(at["lon"], 4)])

@@ -1,5 +1,6 @@
 // One of KestrelBeam's areas: its places, its ground, and the files of its 1 km tiles. x is east, y north and z up, in true
-// metres from the middle of the area. tools/build_beam_city.py writes the files, and tools/build_florida.py those of Florida Sim.
+// metres from the middle of the area. tools/build_beam_city.py writes the files, and tools/build_florida.py and
+// tools/build_hormuz.py those of Florida Sim and Hormuz Sim.
 import { inflate } from "./landmarks.ts";
 import { SECTIONS, unpack } from "./beam-model.ts";
 import type { City } from "./beam-model.ts";
@@ -11,6 +12,10 @@ import type { Loop } from "./streets.ts";
 export const TILE = 1000;
 /** Metres between the points of a tile's own ground. */
 const FINE = 10;
+/** Bundles of files that are kept at a time, some 150 KB each. */
+const KEPT = 48;
+
+type Kind = "photo" | "far" | "block" | "detail" | "mid";
 
 /** An area's site.json. */
 export interface AreaMeta {
@@ -28,6 +33,11 @@ export interface AreaMeta {
   step?: number;
   /** Tiles on each side of a detail file: 1 unless told. */
   together?: number;
+  /** Files of a kind on each side of a bundle, where the site has them in bundles (tools/kestrel_tools/bundles.py): first the 32-bit size of
+   *  each, 0 for one that is not there, and then the files. */
+  bundles?: Partial<Record<Kind, number>>;
+  /** The coarse ground is height.bin: deflated, each point as the step from the one above it, and that from the one to its left. */
+  steps?: boolean;
   /** A digit for each tile, row by row from the north-west: 0 open sea, 1 without the sharpest photo, 2 with it, 3 with nothing but
    *  its share in the photo of 4 km. */
   kinds: string[];
@@ -134,11 +144,14 @@ export class Area {
   fine = new Map<number, Int16Array>();
   shores = new Map<number, Uint8Array>();
   private corner: [number, number];
+  /** Bundles by their address, the latest last. */
+  private kept = new Map<string, Promise<ArrayBuffer>>();
 
   static async read(name: string) {
     const path = `assets/beam/${name}/`;
-    const [meta, data] = await Promise.all([get(path + "site.json").then((r) => r.json()), get(path + "height.i16").then((r) => r.arrayBuffer())]);
-    return new Area(name, meta, new Int16Array(data));
+    const meta = (await (await get(path + "site.json")).json()) as AreaMeta,
+      data = await (await get(path + (meta.steps ? "height.bin" : "height.i16"))).arrayBuffer();
+    return new Area(name, meta, meta.steps ? climbed(new Int16Array(await inflate(data)), meta.size[0] / meta.step! + 1) : new Int16Array(data));
   }
   constructor(name: string, meta: AreaMeta, coarse: Int16Array) {
     Object.assign(this, { name, path: `assets/beam/${name}/`, meta, coarse });
@@ -184,12 +197,35 @@ export class Area {
   /** Whether a tile has files of its own. */
   built = (tile: number) => [1, 2].includes(this.kind(tile));
   /** The address of a tile's file. */
-  file(kind: "photo" | "far" | "block" | "detail" | "mid", col: number, row: number) {
-    const digits = Math.max(this.cols, this.rows) > 100 ? 3 : 2;
+  file(kind: Kind, col: number, row: number) {
+    const digits = Math.max(this.cols, this.rows) > 100 ? 3 : 2,
+      n = this.meta.bundles?.[kind] ?? 1;
+    [col, row] = [Math.floor(col / n), Math.floor(row / n)];
     return `${this.path}${kind}-${[row, col].map((v) => String(v).padStart(digits, "0")).join("")}.${kind === "block" || kind === "detail" ? "bin" : "avif"}`;
   }
+  /** What a tile's file holds. Where the site has bundles, it is cut out of one, and the last few of those are kept: their other tiles are
+   *  wanted next. */
+  async load(kind: Kind, col: number, row: number): Promise<ArrayBuffer> {
+    const url = this.file(kind, col, row),
+      n = this.meta.bundles?.[kind] ?? 1;
+    if (n === 1) return (await get(url)).arrayBuffer();
+    const bundle = this.kept.get(url) ?? get(url).then((r) => r.arrayBuffer());
+    this.kept.delete(url);
+    this.kept.set(url, bundle); // the latest last
+    if (this.kept.size > KEPT) this.kept.delete(this.kept.keys().next().value!);
+    try {
+      return cut(await bundle, n, (row % n) * n + (col % n));
+    } catch (error) {
+      this.kept.delete(url);
+      throw error;
+    }
+  }
+  /** The same as a picture that an image can show. */
+  async picture(kind: Kind, col: number, row: number) {
+    return new Blob([await this.load(kind, col, row)], { type: "image/avif" });
+  }
   async block(tile: number) {
-    const data = await (await get(this.file("block", tile % this.cols, Math.floor(tile / this.cols)))).arrayBuffer();
+    const data = await this.load("block", tile % this.cols, Math.floor(tile / this.cols));
     const block = await readBlock(data, ...this.middle(tile), tile);
     this.fine.set(tile, block.heights);
     this.shores.set(tile, block.shore);
@@ -199,15 +235,8 @@ export class Area {
   async detail(tile: number) {
     const n = this.meta.together ?? 1,
       [col, row] = [tile % this.cols, Math.floor(tile / this.cols)];
-    let data = await (await get(this.file("detail", Math.floor(col / n), Math.floor(row / n)))).arrayBuffer();
-    if (n > 1) {
-      // First the size of each of its tiles, and then the tiles.
-      const sizes = new Uint32Array(data, 0, n * n),
-        k = (row % n) * n + (col % n),
-        from = sizes.subarray(0, k).reduce((sum, size) => sum + size, sizes.byteLength);
-      data = data.slice(from, from + sizes[k]);
-    }
-    return readDetail(data, ...this.middle(tile));
+    const data = await this.load("detail", Math.floor(col / n), Math.floor(row / n));
+    return readDetail(n > 1 ? cut(data, n, (row % n) * n + (col % n)) : data, ...this.middle(tile));
   }
   /** Forget a tile's own ground. */
   leave(tile: number) {
@@ -235,6 +264,21 @@ export class Area {
       own = this.fine.get(this.tile(col, row));
     return own ? between(own, TILE / FINE + 3, (u - col * TILE) / FINE + 1, (v - row * TILE) / FINE + 1) : between(this.coarse, width / this.step + 1, u / this.step, v / this.step);
   }
+}
+
+/** One of the n x n files in a bundle. */
+function cut(data: ArrayBuffer, n: number, k: number) {
+  const sizes = new Uint32Array(data, 0, n * n),
+    from = sizes.subarray(0, k).reduce((sum, size) => sum + size, sizes.byteLength);
+  if (!sizes[k]) throw new Error("Part of the map is missing");
+  return data.slice(from, from + sizes[k]);
+}
+
+/** Heights from their steps, in place. */
+function climbed(z: Int16Array, across: number) {
+  for (let i = 0; i < z.length; i++) if (i % across) z[i] += z[i - 1];
+  for (let i = across; i < z.length; i++) z[i] += z[i - across];
+  return z;
 }
 
 /** Metres between four of a grid's points, which are in decimetres. */

@@ -19,7 +19,7 @@ Touching the controls takes them back at any time. It turns down questions that 
 
 | | Fly, land, hold | Find places | Find buildings | Else |
 | --- | --- | --- | --- | --- |
-| KestrelBeam, Florida Sim | yes | yes | yes | puts an aircraft up, or another one |
+| KestrelBeam, Florida Sim, Hormuz Sim | yes | yes | yes | puts an aircraft up, or another one |
 | Ukraine Sim | yes | yes | | |
 | KestrelNav | sends the drone to a goal and back to its route | yes | | switches the navigation aids |
 | V-BAT Sim | yes, lands on the cutter | | | sea search, circles a contact |
@@ -28,11 +28,11 @@ Touching the controls takes them back at any time. It turns down questions that 
 It never drops bombs, marks targets or says where a hidden one is, and it does not fly races.
 
 - **Floors** come from measured heights, at 3.2 m a floor, so they can be off by one. The maps do not say what a building is used for. A *house* is one with a small footprint.
-- **What a place has** is known for 28 kinds, such as stadiums, piers, lighthouses, golf courses, marinas and helipads (`KINDS` in `kestrel-tools.ts`), in KestrelBeam, Florida Sim and KestrelNav. Pools, shops and restaurants are not on the map.
+- **What a place has** is known for 28 kinds, such as stadiums, piers, lighthouses, golf courses, marinas and helipads (`KINDS` in `kestrel-tools.ts`), in KestrelBeam, Florida Sim, Hormuz Sim and KestrelNav. Pools, shops and restaurants are not on the map.
 - **Landing near something** means on open ground beside it. It lands on a roof only when asked to.
 - **"This", "that" and "there"**: the page sends what lies ahead, the last search and the last destination with each question.
 - **Beaches**, **runways** and those kinds of places are in `dashboard/live/assets/places.json`, from OpenStreetMap (ODbL) and [OurAirports](https://ourairports.com/data/) (public domain). `tools/assistant_places.py` writes it again.
-- **Batteries and tanks** never run down in Florida Sim, so there it cannot wait for a percentage.
+- **Batteries and tanks** never run down in Florida Sim and Hormuz Sim, so there it cannot wait for a percentage.
 - Coordinates of places off the map come from Claude's own knowledge and are approximate. The distance to them is computed.
 
 ## How it works
