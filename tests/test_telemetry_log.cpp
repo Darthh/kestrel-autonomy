@@ -37,7 +37,7 @@ std::size_t column(const TelemetryLog& log, const std::string& name) {
 TEST(TelemetryLog, RoundTripsAndMatchesTheCsv) {
   const Logged run1 = run(1);
   const TelemetryLog log = parse(run1.bytes);
-  ASSERT_EQ(log.columns.size(), 48u + kNavDim);
+  ASSERT_EQ(log.columns.size(), 50u + kNavDim);
   // One record per CSV row, and the same numbers.
   std::istringstream csv(run1.csv);
   std::string line;

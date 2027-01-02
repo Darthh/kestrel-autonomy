@@ -126,6 +126,38 @@ jobs:
           name: runs-gps-loss-${{ strategy.job-index }}
           path: runs
 
+  navigation:
+    name: Paired navigation and continuous stereo replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          pip3 install --break-system-packages --quiet pybind11 numpy pillow pyyaml pymavlink mcap opencv-python-headless
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DKESTREL_BUILD_TESTS=OFF -DKESTREL_PYTHON=ON
+          cmake --build build --parallel 4 --target kestrel_sim kestrel_py kestrel_replay
+      - name: Compare matched seeds and report each tracking loss
+        run: |
+          python3 -m kestrel_tools.atlas mission-bay
+          for study in routes recovery weather uwb vision reflections; do
+            python3 -m kestrel_tools.navigation_study "$study" --seeds 5
+          done
+          python3 -m kestrel_tools.benchmark --scenario nominal --seeds 5 --estimators kestrel_eskf,visual_inertial
+      - name: Freeze on V1_01 and score V1_02
+        run: |
+          python3 -m kestrel_tools.euroc V1_01_easy
+          python3 -m kestrel_tools.euroc V1_02_medium --cameras
+          python3 -m kestrel_tools.stereo_vo data/euroc/V1_02_medium
+          python3 -m kestrel_tools.profile_study data/euroc/V1_02_medium --fit data/euroc/V1_01_easy/imu.csv --profile runs/profile/frozen.json --vo data/euroc/V1_02_medium/vo_stereo.csv
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: navigation-results
+          path: |
+            runs/navigation/*.json
+            runs/benchmark
+            runs/profile/*.json
+
   report:
     name: Score every flight
     needs: [compare, gps-loss]

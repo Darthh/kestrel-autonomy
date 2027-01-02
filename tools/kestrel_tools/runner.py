@@ -211,10 +211,10 @@ def _sim_cmd(scenario: str, out: Path, overrides: tuple[str, ...], sim: Path | N
     return cmd
 
 
-def run(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = ()) -> Run:
-    """One kestrel_sim run. Overrides (key=value) also apply to the config the metrics read."""
+def run(scenario: str, seed: int, out_root: Path, overrides: tuple[str, ...] = (), flags: tuple[str, ...] = ()) -> Run:
+    """One kestrel_sim run. Overrides (key=value) also apply to the config the metrics read. `flags` go to kestrel_sim as they are."""
     out = Path(out_root) / scenario_path(scenario).stem / str(seed)
-    _execute(_sim_cmd(scenario, out, overrides) + ["--seed", str(seed)], scenario, seed)
+    _execute(_sim_cmd(scenario, out, overrides) + ["--seed", str(seed), *flags], scenario, seed)
     return load_run(out, scenario, overrides)
 
 

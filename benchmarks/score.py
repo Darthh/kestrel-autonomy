@@ -129,6 +129,16 @@ def score(runs, mission):
                     numbers["times_real_time"] = first["times_real_time"]
             else:
                 numbers = physics(flights[0], by[case][REFERENCE][0], mission)
+                if "Kestrel" in sims and sim not in (REFERENCE, "Kestrel"):
+                    # Directly compare the two trajectories on their common time span.
+                    a, b = table(sims["Kestrel"][0]), table(flights[0])
+                    if any(np.any(np.diff(c["t"]) <= 0) for c in (a, b)):
+                        raise ValueError("unordered plant samples")
+                    valid = (a["t"] >= b["t"][0]) & (a["t"] <= b["t"][-1])
+                    if valid.sum() < 2:
+                        raise ValueError("plant trajectories have no common interval")
+                    gap = np.linalg.norm([a[k][valid] - np.interp(a["t"][valid], b["t"], b[k]) for k in "ned"], axis=0)
+                    numbers.update(kestrel_rms_m=float(np.sqrt(np.mean(gap**2))), kestrel_peak_m=float(gap.max()))
             out[case][sim] = {k: round(v, 5) if isinstance(v, float) else v for k, v in numbers.items()}
     for v in mission["physics"]["climb"]["speeds"]:
         out.setdefault(f"climb_{v:g}", {})["wind_tunnel"] = {"rotor_share": round(climb_reference(mission, v), 5)}
@@ -155,6 +165,12 @@ def tables(results):
              "wind": "Holding still as a 5 m/s wind starts, 15 s"}
     out["physics"] = grid(["RMS distance from the textbook flight (m)", *(LABEL[s] for s in plants)],
                           [[label, *(number(get(case, s, "rms_m"), 3) for s in plants)] for case, label in names.items()])
+    independent = [s for s in ("RotorPy", "RotorPy-inflow", "Gazebo", "ProjectAirSim")
+                   if any(get(case, s, "kestrel_rms_m") is not None for case in names)]
+    if independent:
+        out["paired"] = grid(["RMS distance from Kestrel (m)", *(LABEL[s] for s in independent)],
+                             [[label, *(number(get(case, s, "kestrel_rms_m"), 3) for s in independent)]
+                              for case, label in names.items()])
     speeds = results["mission"]["physics"]["climb"]["speeds"]
     out["climb"] = grid(["Extra rotor speed to climb at", "Wind tunnel", *(LABEL[s] for s in plants)],
                         [[f"{v:g} m/s", *(f"{100 * (get(f'climb_{v:g}', s, 'rotor_share') - 1):.1f} %".replace("-0.0", "0.0") for s in ("wind_tunnel", *plants))] for v in speeds])

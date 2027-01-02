@@ -9,11 +9,20 @@
     <link rel="canonical" href="https://kestrel-autonomy.com/live/pilot" />
     <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
     <link rel="stylesheet" href="identity.css" />
+    <link rel="stylesheet" href="loading.css" />
     <link rel="stylesheet" href="pilot.css" />
     <link rel="stylesheet" href="kestrel.css" />
     <script type="module" src="../gate.js"></script>
   </head>
   <body>
+    <div id="loading" class="loading" style="--place:url(assets/plains/photo-1304.webp)">
+      <i class="loading-mark" aria-hidden="true"></i>
+      <progress max="1" value="0" aria-label="Loading"></progress>
+      <strong>Ukraine Sim</strong>
+      <p class="doing" role="status">Loading Kramatorsk</p>
+      <p class="fact"></p>
+      <button type="button" hidden></button>
+    </div>
     <main aria-labelledby="simulatorTitle">
       <h1 class="sr" id="simulatorTitle">Ukraine Sim</h1>
       <section id="screen" tabindex="-1" aria-label="First-person drone camera">
@@ -104,9 +113,6 @@
           <span id="warning" role="status" hidden></span>
           <span id="groundCue" role="status" hidden>Press Q or lift the left stick to take off.</span>
           <div class="sr" id="readings"></div>
-        </div>
-        <div id="load" role="status">
-          <span id="loadText">Loading Kramatorsk…</span><button id="retry" hidden>Reload</button>
         </div>
         <div id="crash" hidden><strong id="why" role="alert"></strong><span id="countdown"></span></div>
         <div id="result" hidden>

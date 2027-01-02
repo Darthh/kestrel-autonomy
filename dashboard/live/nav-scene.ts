@@ -1,6 +1,6 @@
 // The picture of KestrelNav: the map the drone carries as a mesh, the photo where its camera has been, the blocks its lidar has found,
 // where it is and where it thinks it is. x is east, y north and z up, in metres from the middle of KestrelBeam's San Diego area.
-import { decode } from "./airframes.ts";
+import { fetchMesh } from "./airframes.ts";
 import type { Area } from "./beam-area.ts";
 import type { Vec3 } from "./beam-model.ts";
 import type { Program } from "./beam-scene.ts";
@@ -208,10 +208,8 @@ export class NavScene {
   }
   /** The hangar's own model of the drone, scaled to 1 m across. */
   async load(id: string) {
-    const response = await fetch(`assets/aircraft/${id}.glb`);
-    if (!response.ok) throw new Error("The drone did not load. Reload the page to try again.");
     const { gl } = this,
-      parts = decode(await response.arrayBuffer()).filter((part) => part.name !== "Stowed");
+      parts = (await fetchMesh("aircraft/" + id, "The drone did not load. Reload the page to try again.")).filter((part) => part.name !== "Stowed");
     let reach = 0;
     for (const { vertices, pivot } of parts) for (let i = 0; i < vertices.length; i += 10) reach = Math.max(reach, Math.abs(vertices[i] + pivot[0]), Math.abs(vertices[i + 2] + pivot[2]));
     this.scale = 0.5 / reach;

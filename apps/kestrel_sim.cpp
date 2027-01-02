@@ -15,6 +15,9 @@
 // --sensors also writes sensors/, every raw IMU sample, camera frame and lidar turn in the layout of the EuRoC
 // recordings, for other navigation programs, and the true path beside it as truth.tum (sensor_recorder.hpp).
 //
+// --lidar-log also writes lidar_scan.csv, every firing of the mapping lidar with the true distance, for scoring. A flight
+// with a dense lidar takes hundreds of megabytes. It needs lidar_motion_comp = 1.
+//
 // --check scores each run against the scenario's expect_ lines, prints every check and writes
 // score.json beside the telemetry (with --seeds, also <out>/ensemble.json for the checks on all
 // seeds together). Exit status: 0 every check passed, 1 a run failed, 2 bad input, 3 a check failed.
@@ -50,7 +53,7 @@ using namespace kestrel;
 namespace {
 
 constexpr const char* kUsage =
-    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--log] [--sensors] [--check] [--profile FILE] [--plugin FILE] [--set key=value]...\n";
+    "usage: kestrel_sim <scenario.cfg> [--seed N | --seeds A-B|A,B,... [--threads K]] [--out DIR] [--log] [--sensors] [--lidar-log] [--check] [--profile FILE] [--plugin FILE] [--set key=value]...\n";
 
 std::string csvField(std::string s) {
   for (char& c : s) {
@@ -83,6 +86,7 @@ std::string fingerprint(const Config& config) {
 struct Inputs {
   std::string profile, config;
   bool sensors = false;  // write what the sensors measured as well
+  bool lidar_log = false;  // and every firing of the lidar
 };
 
 // One run, written to out_dir as telemetry.csv, events.csv and summary.json (and telemetry.klog).
@@ -96,7 +100,7 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
     if (!write_log) discardOutput(out_dir / "telemetry.klog");
     if (!scenario.scene_vision && !scenario.wind.weather.enabled) discardOutput(out_dir / "environment.csv");
     if (!scenario.gnss_scene_visibility) discardOutput(out_dir / "gnss_visibility.csv");
-    if (!(scenario.lidar_motion_comp && scenario.onboard_map)) discardOutput(out_dir / "lidar_scan.csv");
+    if (!inputs.lidar_log) discardOutput(out_dir / "lidar_scan.csv");
     if (!inputs.sensors) discardOutput(out_dir / "truth.tum");
     discardOutput(out_dir / "camera.csv");
   }
@@ -114,7 +118,7 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   std::ofstream gnss_log;
   if (scenario.gnss_scene_visibility) gnss_log = openOut(out_dir / "gnss_visibility.csv");
   std::ofstream lidar_log;
-  if (scenario.lidar_motion_comp && scenario.onboard_map) lidar_log = openOut(out_dir / "lidar_scan.csv");
+  if (inputs.lidar_log) lidar_log = openOut(out_dir / "lidar_scan.csv");
   AgentSim agent(scenario, seed, &telemetry, write_log ? &klog : nullptr);
   agent.setEnvironmentLog(environment.is_open() ? &environment : nullptr);
   agent.setGnssLog(gnss_log.is_open() ? &gnss_log : nullptr);
@@ -146,14 +150,14 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
   closeOutput(events, out_dir / "events.csv");
   if (!result.camera.empty()) {
     std::ofstream camera = openOut(out_dir / "camera.csv");
-    camera << "t,tracks,used,vx,vy,vz,sx,sy,sz,tvx,tvy,tvz,water,turn,map_tried,map_en,map_ee\n";
+    camera << "t,tracks,used,vx,vy,vz,sx,sy,sz,tvx,tvy,tvz,water,turn,map_tried,map_en,map_ee,moving_used,flow_rejected\n";
     for (const CameraLook& look : result.camera) {
       const Vec3 none = Vec3::Constant(std::numeric_limits<double>::quiet_NaN());
       const Vec3 v = look.v.value_or(none), sigma = look.v ? look.sigma : none;
       const Vec2 map = look.map_error.value_or(none.head<2>());
       camera << look.t << ',' << look.tracks << ',' << look.used;
       for (const Vec3& row : {v, sigma, look.true_v}) camera << ',' << row.x() << ',' << row.y() << ',' << row.z();
-      camera << ',' << look.water << ',' << look.turn << ',' << look.map_tried << ',' << map.x() << ',' << map.y() << '\n';
+      camera << ',' << look.water << ',' << look.turn << ',' << look.map_tried << ',' << map.x() << ',' << map.y() << ',' << look.moving_used << ',' << look.moving_rejected << '\n';
     }
     closeOutput(camera, out_dir / "camera.csv");
   }
@@ -214,6 +218,11 @@ RunResult writeRun(const Scenario& scenario, std::uint64_t seed, const fs::path&
             << "], \"max_swing_deg\": " << result.max_swing * 180.0 / 3.14159265358979323846
             << ", \"release_swing_deg\": " << result.release_swing * 180.0 / 3.14159265358979323846 << "}";
   }
+  if (!scenario.uwb_anchors.empty()) {
+    const auto& u = result.uwb;
+    summary << ",\n  \"uwb\": {\"attempted\": " << u.attempted << ", \"dropped\": " << u.dropped
+            << ", \"blocked\": " << u.blocked << ", \"fused\": " << u.fused << "}";
+  }
   if (result.jammer) {
     const FoundJammer& j = *result.jammer;
     summary << ",\n  \"jammer\": {\"at\": [" << j.at.x() << ", " << j.at.y() << "], \"sigma\": " << j.sigma << ", \"radius\": " << j.radius << "}";
@@ -271,7 +280,7 @@ int main(int argc, char** argv) {
     bool seed_given = false;
     std::vector<std::string> overrides;
     std::vector<std::uint64_t> seeds;
-    bool write_log = false, sensors = false, check = false;
+    bool write_log = false, sensors = false, lidar_log = false, check = false;
     unsigned threads = std::max(1u, std::thread::hardware_concurrency());
     for (int i = 1; i < argc; ++i) {
       const std::string arg = argv[i];
@@ -296,6 +305,8 @@ int main(int argc, char** argv) {
         write_log = true;
       } else if (arg == "--sensors") {
         sensors = true;
+      } else if (arg == "--lidar-log") {
+        lidar_log = true;
       } else if (arg == "--check") {
         check = true;
       } else if (arg == "--out" && has_value) {
@@ -329,7 +340,9 @@ int main(int argc, char** argv) {
     }
     inputs.config = fingerprint(config);
     inputs.sensors = sensors;
+    inputs.lidar_log = lidar_log;
     const Scenario scenario = Scenario::fromConfig(config);
+    if (lidar_log && !scenario.lidar_motion_comp) throw std::runtime_error("--lidar-log needs lidar_motion_comp = 1");
     if (scenario.agents > 1) throw std::runtime_error("this scenario has several agents: run it with kestrel_swarm");
 
     const std::vector<Check> on_all_seeds = checkEnsemble(config, {});

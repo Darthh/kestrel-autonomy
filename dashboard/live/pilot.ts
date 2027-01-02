@@ -21,6 +21,7 @@ import { assist } from "./pilot-kestrel.ts";
 import { wheeled, zoomMap } from "./compass.ts";
 import type { MapView } from "./compass.ts";
 import { distance, clock } from "./geography.ts";
+import { failed, loaded, progress } from "./loading.ts";
 import { AGAIN, countdown } from "./touchdown.ts";
 import { burst } from "./explosion.ts";
 
@@ -870,22 +871,20 @@ document.addEventListener("visibilitychange", () => {
   else if (!running) draw(true); // a page opened in the background has not drawn anything yet
 });
 new ResizeObserver(resize).observe(view);
-function failed(message: string) {
-  $("load").hidden = false;
-  $("loadText").textContent = message;
-  $("retry").hidden = false;
+function broken(message: string) {
+  failed(message);
   $<HTMLButtonElement>("run").disabled = true;
 }
 view.addEventListener("webglcontextlost", (e) => {
   e.preventDefault();
   pause();
-  failed("Graphics interrupted. Reload the simulator to resume practice.");
+  broken("Graphics interrupted. Reload the simulator to resume practice.");
 });
-$("retry").onclick = () => location.reload();
 try {
   const graphics = prepare(view);
   const [terrain, wasm] = await Promise.all([Plains.load($<HTMLSelectElement>("drone").value === "vbat" ? pad : starts[0]), window.KestrelLive() as Promise<KestrelModule & PilotWasm>, document.fonts.ready]);
   if (!wasm._kl_flight_new) throw Error("Refresh the station to load the new flight engine.");
+  progress(0.8, "Building the view");
   terrain.engine = wasm;
   $<HTMLDetailsElement>("guide").open = matchMedia("(min-width:1001px) and (min-height:761px)").matches;
   f = new Flight(wasm, terrain);
@@ -897,7 +896,7 @@ try {
   terrain.arrived = arrived;
   $("display").hidden = false;
   for (const id of ["reset", "run", "mapButton", "drone", "mission", "pace", "hour"]) $<HTMLButtonElement | HTMLSelectElement>(id).disabled = false;
-  $("load").hidden = true;
+  loaded();
   updatePad();
   assistant = assist({
     flight: () => f,
@@ -917,5 +916,5 @@ try {
   if (f.strike) $("mission").click();
 } catch (e) {
   console.error(e);
-  failed("Unable to start flight. " + (e as Error).message);
+  broken("Unable to start flight. " + (e as Error).message);
 }

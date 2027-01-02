@@ -56,6 +56,7 @@ struct MissionInputs {
   bool target_valid = false;  // the precision-landing camera is tracking the marker on the landing spot
   Vec2 target_offset = Vec2::Zero();    // m, from the vehicle to the spot: north, east
   Vec2 target_velocity = Vec2::Zero();  // m/s, the spot's
+  bool gps_aiding = true, vo_aiding = true;
 };
 
 // Mission autonomy: a behavior tree that flies a lawnmower survey and decides when to
@@ -180,6 +181,7 @@ class Mission {
   bool learnedReturn();
   bool reached(const Vec3& target, double tolerance) const;
   double wingAccept() const;  // m: waypoint reached, hovering, turning onto the next leg or on the wing
+  bool route_gps_ = true, route_vo_ = true;
   bool planRoute(const Vec3& goal, bool transit);  // false: no way there
   std::vector<Zone> knownJammers(bool transit) const;
   std::vector<char> activeZones() const;  // one flag each

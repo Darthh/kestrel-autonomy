@@ -147,7 +147,7 @@ Vec3 rosetteBeam(int index, int total, double fov_h_deg, double fov_v_deg) {
 double lidarDropoutProb(double range_m, double visibility_m, double rain_mm_h) {
   if (!(range_m > 0.0)) return 0.0;
   // Koschmieder extinction alpha = 3.912 / V plus illustrative rain attenuation.
-  const double alpha = (visibility_m > 1.0 ? 3.912 / visibility_m : 0.0) + 0.002 * std::max(0.0, rain_mm_h);
+  const double alpha = (visibility_m > 0.0 ? 3.912 / visibility_m : 0.0) + 0.002 * std::max(0.0, rain_mm_h);
   return std::clamp(1.0 - std::exp(-2.0 * alpha * range_m), 0.0, 1.0);
 }
 

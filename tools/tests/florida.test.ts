@@ -1,4 +1,4 @@
-// Florida Sim's map: 248 x 296 km of mostly sea, of which only the tiles where people live have files of their own.
+// Florida Sim's map: 280 x 336 km of mostly sea, of which only the tiles where people live have files of their own.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -23,6 +23,18 @@ test("the map reaches from Homestead to Havana, some 330 km", () => {
   assert.ok(far > 320_000 && far < 335_000, `${far}`);
 });
 
+test("the map reaches Miami, the Dry Tortugas, Mariel and the south of Cuba's plain", () => {
+  for (const [lat, lon] of [[25.7742, -80.1936], [24.6281, -82.8732], [22.9891, -82.7544], [22.7964, -81.5381]]) {
+    const [x, y] = area.place(lat, lon);
+    assert.ok(area.has(x, y) && area.kind(tileAt(x, y)) > 0, `${lat} ${lon}`);
+    const back = area.where(x, y);
+    assert.ok(Math.hypot(back[0] - lat, back[1] - lon) < 1e-7);
+  }
+  // Its projection is that of the first map, whose middle lay 16 km further east.
+  const [x, y] = area.place(24.275, -81.365);
+  assert.ok(Math.hypot(x - 16000, y) < 0.01, `${x} ${y}`);
+});
+
 test("every file that the page may ask for is there, and no others", () => {
   const wanted = new Set(["site.json", "height.i16", "water.png", "whole.webp", "whole-small.webp", "city.bin", "landmarks.bin", "borders.json"].map((name) => area.path + name));
   let sea = 0;
@@ -31,14 +43,17 @@ test("every file that the page may ask for is there, and no others", () => {
       const kind = area.kind(area.tile(col, row));
       if (!kind) sea++;
       else wanted.add(area.file("mid", Math.floor(col / 4), Math.floor(row / 4)));
-      if (kind === 1 || kind === 2) for (const file of ["far", "block", "detail"] as const) wanted.add(area.file(file, col, row));
+      if (kind === 1 || kind === 2) {
+        for (const file of ["far", "block"] as const) wanted.add(area.file(file, col, row));
+        wanted.add(area.file("detail", Math.floor(col / 2), Math.floor(row / 2)));
+      }
       if (kind === 2) wanted.add(area.file("photo", col, row));
     }
   assert.ok(sea > 0.8 * area.cols * area.rows);
   assert.deepEqual([...wanted].filter((file) => !there(file)), []);
   assert.deepEqual(readdirSync(new URL(area.path, live)).filter((name) => !wanted.has(area.path + name)), []);
   // Cloudflare takes 20,000 files for the whole site, and none over 25 MiB.
-  assert.ok(wanted.size < 5500, `${wanted.size}`);
+  assert.ok(wanted.size < 7100, `${wanted.size}`);
   for (const file of wanted) assert.ok(readFileSync(new URL(file, live)).length < 25 * 2 ** 20, file);
 });
 

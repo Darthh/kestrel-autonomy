@@ -9,11 +9,20 @@
     <link rel="canonical" href="https://kestrel-autonomy.com/live/beam" />
     <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
     <link rel="stylesheet" href="identity.css" />
+    <link rel="stylesheet" href="loading.css" />
     <link rel="stylesheet" href="beam.css" />
     <link rel="stylesheet" href="kestrel.css" />
     <script type="module" src="../gate.js"></script>
   </head>
   <body>
+    <div id="loading" class="loading">
+      <i class="loading-mark" aria-hidden="true"></i>
+      <progress max="1" value="0" aria-label="Loading"></progress>
+      <strong></strong>
+      <p class="doing" role="status">Loading the map</p>
+      <p class="fact"></p>
+      <button type="button" hidden></button>
+    </div>
     <main>
       <canvas
         id="city"
@@ -28,7 +37,7 @@
         <p id="where"></p>
       </header>
       <canvas id="compass" aria-hidden="true"></canvas>
-      <p id="status" role="status">Loading the city</p>
+      <p id="status" role="status" hidden></p>
       <details id="people" hidden>
         <summary id="server">Pilots</summary>
         <ul id="roster"></ul>
@@ -76,7 +85,7 @@
             <li class="touch wings"><b>Both sticks down</b>Slow down and land on a runway or other flat ground</li>
             <li><b>Drag</b>Look around</li>
             <li class="keys"><b>Scroll</b>Camera closer, farther</li>
-            <li class="keys"><b><kbd>C</kbd></b>First or third person</li>
+            <li class="keys"><b><kbd>C</kbd></b>First or third person, in a fighter from its cockpit</li>
             <li class="keys"><b><kbd>M</kbd></b>Map of the area, scroll to zoom</li>
             <li class="keys hasty"><b><kbd>1</kbd>–<kbd>5</kbd></b>1, 5, 10, 20 or 50 times faster</li>
             <li class="armed"><b>Click</b>Mark a target for the bombs</li>

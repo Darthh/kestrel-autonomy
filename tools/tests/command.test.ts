@@ -21,7 +21,6 @@ import { changes, pickerWindow, pressWatch, refill } from "../../dashboard/live/
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.ts";
 import {
   countries,
-  decode,
   hangarGroup,
   hangarOrder,
   hangarSorts,
@@ -34,7 +33,9 @@ import {
   proxy,
   specs,
   studioAngles,
+  unpack,
 } from "../../dashboard/live/airframes.ts";
+import { decode, pack } from "../glb.ts";
 import type { AircraftPreset, HangarSort, MeshPart, Vec3 } from "../../dashboard/live/airframes.ts";
 import type { FieldSite, Ground } from "../../dashboard/live/geography.ts";
 import type { Plan } from "../../dashboard/live/missions.ts";
@@ -147,7 +148,7 @@ test("Templates produce bounded configurations and preserve skin-independent set
     aircraft.map((m) => m.id),
     Object.keys(models)
   );
-  assert.equal(aircraft.length, 42);
+  assert.equal(aircraft.length, 47);
   assert.throws(() => validate({ ...plan, profile: "scenario" }));
   assert.throws(() => validate({ ...plan, fleet: ["mq9", "mq8b"] }));
   assert.match(
@@ -225,7 +226,7 @@ test("Personal hangar groups can be changed without affecting the model catalogu
   // Every aircraft starts in one of the two drone types: the 15 one-way designs in Single-use.
   const groups = Object.keys(models).map((id) => hangarGroup(id));
   assert.equal(groups.filter((g) => g === "single").length, 15);
-  assert.equal(groups.filter((g) => g === "reusable").length, 27);
+  assert.equal(groups.filter((g) => g === "reusable").length, 32);
   assert.equal(hangarGroup("vbat", { vbat: "" }), "");
   assert.equal(hangarGroup("vbat", { vbat: "unknown" }), "reusable");
   assert.equal(hangarGroup("example", { example: "single" }), "single");
@@ -364,7 +365,22 @@ test("Hangar framing contains the full sweep of offset rotors on each Blender ax
     }
   }
 });
-const gearBays = ["mq9", "mq1b", "rq4b", "avenger", "x47b", "tb2", "akinci", "aksungur", "wingloong2", "hermes900", "mq28", "neuron"];
+test("A packed model comes back as Blender exported it", () => {
+  for (const path of ["aircraft/mq9", "aircraft/f16-cockpit", "ships/nsc_758"]) {
+    const was = decode(new Uint8Array(readFileSync(new URL("dashboard/live/assets/" + path + ".glb", base))).buffer, path.startsWith("ships"));
+    const parts = unpack(new Uint8Array(pack(was)).buffer);
+    const rest = (all: MeshPart[]) => all.map(({ vertices, pivot, axis, ...part }) => ({ ...part, turn: [...pivot, ...axis].map((v) => v + 0) })); // JSON has no -0
+    assert.deepEqual(rest(parts), rest(was), path);
+    parts.forEach(({ vertices }, n) => {
+      const wide = vertices.reduce((most, v, i) => (i % 10 < 3 ? Math.max(most, Math.abs(v)) : most), 0);
+      const off = Array(10).fill(0);
+      vertices.forEach((v, i) => (off[i % 10] = Math.max(off[i % 10], Math.abs(v - was[n].vertices[i]))));
+      assert.equal(vertices.length, was[n].vertices.length);
+      assert.ok(Math.max(...off.slice(0, 3)) <= wide / 60000 && Math.max(...off.slice(3, 9)) < 0.0006 && off[9] === 0, path + " " + off);
+    });
+  }
+});
+const gearBays = ["mq9", "mq1b", "rq4b", "avenger", "x47b", "tb2", "akinci", "aksungur", "wingloong2", "hermes900", "mq28", "neuron", "fury", "roadrunner"];
 const landingGear = [...gearBays, "ghostx", "vampire", "mq8b", "mq8c", "rq7b", "liutyi", "mohajer6", "ch95"];
 test("Blender exports use finite geometry, separate rotor pivots and the NED body frame", () => {
   for (const id of Object.keys(models)) {
@@ -382,6 +398,7 @@ test("Blender exports use finite geometry, separate rotor pivots and the NED bod
     assert.equal(
       parts.filter((b) => b !== gear && b !== stowed).length,
       {
+        fury: 1, omen: 3, roadrunner: 1, anvil: 5, altius600: 2,
         vbat: 2, xbat: 1, bolt: 5, ghostx: 3, mq9: 2, mq1b: 2, mq8b: 3, rq4b: 1, rq7b: 2, mq8c: 3,
         lucas: 2, x47b: 1, neuron: 1, shahed238: 1, shahed136: 2, avenger: 1, akinci: 3, aksungur: 3,
         mavic3: 5, evomax: 5,
@@ -403,9 +420,9 @@ test("Blender exports use finite geometry, separate rotor pivots and the NED bod
       }
       assert.ok(Math.abs(edge * scale - 0.86) < 1e-6, id + " should fit inside its preview");
     }
-    // The finish has 1 added on coated paint and 2 on bare metal, which these three aircraft have so far.
+    // The finish has 1 added on coated paint and 2 on bare metal, which these aircraft have so far.
     const finishes = new Set(parts.flatMap((b) => [...b.vertices.filter((_, i) => i % 10 === 9)].map(Math.floor)));
-    assert.deepEqual([...finishes].sort(), ["mq9", "vbat", "xbat"].includes(id) ? [0, 1, 2] : [0], id + " finishes");
+    assert.deepEqual([...finishes].sort(), ["mq9", "vbat", "xbat", "fury", "omen", "roadrunner", "anvil", "altius600"].includes(id) ? [0, 1, 2] : [0], id + " finishes");
     for (const part of parts) {
       assert.ok(part.vertices.every(Number.isFinite));
       assert.ok(part.indices.every((x) => x < part.vertices.length / 10));

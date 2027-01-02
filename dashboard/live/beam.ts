@@ -9,9 +9,10 @@ import { CITIES, LANDMARKS, Labels, TOWNS } from "./beam-labels.ts";
 import { Chart } from "./beam-map.ts";
 import { People } from "./beam-people.ts";
 import { COURSES } from "./beam-race.ts";
-import { BeamScene } from "./beam-scene.ts";
+import { BeamScene, LOADS } from "./beam-scene.ts";
 import type { Shot, View } from "./beam-scene.ts";
 import { drawCompass, wheeled } from "./compass.ts";
+import * as loading from "./loading.ts";
 
 /** The areas, by their folders, and a few views of each. The first view opens. The tags on the map lead everywhere else. */
 const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
@@ -40,17 +41,14 @@ const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
     Escondido: { target: [16700, -6900, 200], yaw: 0.6, pitch: 0.36, distance: 2100 },
   } },
   florida: { name: "Florida Sim", views: {
-    "Homestead Base": { target: [97750, 134700, 5], yaw: 0.6, pitch: 0.34, distance: 1500 },
-    "Turkey Point": { target: [103980, 128850, 25], yaw: 0.9, pitch: 0.3, distance: 900 },
-    "Key Largo": { target: [92609, 90258, 5], yaw: 0.6, pitch: 0.34, distance: 3200 },
-    "Seven Mile Bridge": { target: [20239, 47201, 5], yaw: 1.0, pitch: 0.2, distance: 2600 },
-    "Bahia Honda": { target: [7623, 42104, 10], yaw: 0.5, pitch: 0.24, distance: 900 },
-    "Key West": { target: [-44100, 31000, 10], yaw: 0.8, pitch: 0.34, distance: 1900 },
-    "Havana Harbor": { target: [-101493, -124530, 25], yaw: 2.6, pitch: 0.28, distance: 1500 },
-    "Casablanca Shipyard": { target: [-99018, -125060, 5], yaw: 2.6, pitch: 0.4, distance: 620 },
-    "El Capitolio": { target: [-101860, -125890, 30], yaw: 4.9, pitch: 0.34, distance: 620 },
-    Vedado: { target: [-104263, -125209, 45], yaw: 2.9, pitch: 0.3, distance: 1500 },
-    Varadero: { target: [12391, -123707, 5], yaw: 0.9, pitch: 0.34, distance: 2600 },
+    "Homestead Base": { target: [113750, 134700, 5], yaw: 0.6, pitch: 0.34, distance: 1500 },
+    "Downtown Miami": { target: [133900, 166000, 60], yaw: 0.8, pitch: 0.3, distance: 2600 },
+    "Turkey Point": { target: [119980, 128850, 25], yaw: 0.9, pitch: 0.3, distance: 900 },
+    "Key Largo": { target: [108609, 90258, 5], yaw: 0.6, pitch: 0.34, distance: 3200 },
+    "Key West": { target: [-28100, 31000, 10], yaw: 0.8, pitch: 0.34, distance: 1900 },
+    "Havana Harbor": { target: [-85493, -124530, 25], yaw: 2.6, pitch: 0.28, distance: 1500 },
+    "Casablanca Shipyard": { target: [-83018, -125060, 5], yaw: 2.6, pitch: 0.4, distance: 620 },
+    Varadero: { target: [28391, -123707, 5], yaw: 0.9, pitch: 0.34, distance: 2600 },
   } },
 };
 const asked = new URLSearchParams(location.search).get("area") ?? "";
@@ -92,9 +90,7 @@ function fail(error: unknown) {
   cockpit?.sound.stop();
   cancelAnimationFrame(frame);
   frame = -1;
-  status.setAttribute("role", "alert");
-  status.textContent = error instanceof Error ? error.message : String(error);
-  status.hidden = false;
+  loading.failed(error instanceof Error ? error.message : String(error));
 }
 
 /** What lies over the picture, where no label goes. */
@@ -362,6 +358,7 @@ function fleet() {
   $("compete").onclick = () => cockpit.choose(true);
   const landmark = (name: string) => spot(...LANDMARKS.find((l) => l.name === name)!.at);
   people = new People(scene, world, AREA, landmark, (p, distance) => visit({ target: p, yaw: goal.yaw, pitch: 0.3, distance }));
+  cockpit.others = () => [...people.pilots.values()].flatMap((pilot) => pilot.flight ?? []);
   if (FLORIDA) {
     const falls = (bombs = cockpit.bombs = new Bombs(scene, world, (at) => people.strike(at), (metres) => cockpit.sound.boom(metres)));
     people.struck = (at, ago) => {
@@ -397,9 +394,9 @@ function listen() {
     if (!was) return;
     const [dx, dy] = [e.clientX - was[0], e.clientY - was[1]];
     if (cockpit.chase) {
-      // In flight a drag looks round the aircraft.
-      cockpit.chase.around -= dx * 0.006;
-      cockpit.chase.above = clamp(cockpit.chase.above + dy * 0.004, -0.3, 1.4);
+      // In flight a drag looks round the aircraft, or round its cockpit.
+      cockpit.chase.held = true;
+      cockpit.chase.drag(dx, dy);
       held.set(e.pointerId, [e.clientX, e.clientY]);
       return;
     }
@@ -413,14 +410,17 @@ function listen() {
     else turn(-dx * 0.005, dy * 0.004);
     held.set(e.pointerId, [e.clientX, e.clientY]);
   });
-  for (const type of ["pointerup", "pointercancel"] as const) canvas.addEventListener(type, (e) => held.delete(e.pointerId));
+  for (const type of ["pointerup", "pointercancel"] as const) canvas.addEventListener(type, (e) => {
+    held.delete(e.pointerId);
+    if (cockpit.chase && !held.size) cockpit.chase.held = false;
+  });
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   // The names lie over the map, and scrolling on one zooms too.
   for (const layer of [canvas, $("labels"), $("pilots")])
     layer.addEventListener("wheel", (e) => {
       e.preventDefault();
       const factor = Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * 0.0012);
-      if (cockpit.chase) cockpit.chase.away = clamp(cockpit.chase.away * factor, 1.3, 14);
+      if (cockpit.chase) cockpit.chase.zoom(factor);
       else zoom(factor);
     }, { passive: false });
   addEventListener("keydown", (e) => {
@@ -458,7 +458,7 @@ function listen() {
     });
   }
   $("guide").hidden = false;
-  $("where").textContent = `${FLORIDA ? "Homestead to Havana" : AREAS[AREA].name}, ${scene.area.meta.size.map((v) => v / 1000).join(" × ")} km`;
+  $("where").textContent = `${FLORIDA ? "Miami to Havana" : AREAS[AREA].name}, ${scene.area.meta.size.map((v) => v / 1000).join(" × ")} km`;
   // The other area opens in a fresh page, which frees this one's graphics memory.
   for (const [key, { name }] of Object.entries(AREAS)) $("area").append(new Option(name, key, false, key === AREA));
   $("area").onchange = () => location.replace("?area=" + $<HTMLSelectElement>("area").value);
@@ -474,15 +474,35 @@ function listen() {
   new ResizeObserver(resize).observe(canvas);
 }
 
+/** Seconds after which people are let in whatever is still missing. */
+const PATIENCE = 20;
+/** Keep the loading screen up until nearly all that the first view shows is there. */
+function arrive() {
+  let most = 1;
+  const look = setInterval(() => {
+    const { waiting } = scene;
+    most = Math.max(most, waiting);
+    if (waiting >= 0) loading.progress(0.5 + 0.5 * (1 - waiting / most), "Loading streets, houses and photos");
+    if (waiting >= 0 && waiting < 0.1 * most) enter();
+  }, 150);
+  const enter = () => (clearInterval(look), clearTimeout(late), loading.loaded());
+  const late = setTimeout(enter, PATIENCE * 1000);
+  loading.offer(enter);
+}
+
+loading.name(
+  FLORIDA ? "Florida Sim" : "KestrelBeam",
+  `assets/beam/${AREA}/whole-small.webp`
+);
 if (FLORIDA) {
   document.title = "Florida Sim | Fly from Homestead, Florida, to Havana, Cuba";
   document.querySelector("h1")!.textContent = "Florida Sim";
   $("sources").hidden = false;
 }
 try {
-  const loading = new BeamScene(canvas);
-  await loading.load(AREA, true);
-  scene = loading;
+  const made = new BeamScene(canvas);
+  await made.load(AREA, true, loading.counter(LOADS, 0.05, 0.5));
+  scene = made;
   try {
     camera = new BeamCamera(scene);
   } catch (error) {
@@ -496,7 +516,9 @@ try {
   setHour();
   $("controls").hidden = false;
   resize();
+  arrive();
   status.classList.add("corner");
+  status.hidden = false;
   status.textContent = "Loading landmarks and traffic";
   // The city still works without them: what is coarser fills in.
   scene

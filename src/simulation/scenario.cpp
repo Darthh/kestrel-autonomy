@@ -267,12 +267,12 @@ Scenario Scenario::fromConfig(const Config& c) {
       "name", "seed", "description", "duration", "altitude", "cruise_speed", "survey", "survey_spacing", "lane_length",
       "imu_profile", "imu_noise_scale", "fence_radius", "battery_start", "battery_drain_hover", "battery_drain_speed2", "battery_reserve",
       "battery_critical", "link_timeout", "nav_sigma_max", "wind_speed", "wind_from", "wind_gust", "filter",
-      "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_follow", "terrain_amplitude", "gps_outages", "vo_outages",
+      "drag_aiding", "spoof_monitor", "terrain_nav", "terrain_follow", "terrain_amplitude", "gps_outages", "gps_blend_s", "vo_outages",
       "link_losses", "gps_glitches", "gps_glitch_offset", "gps_spoofs", "gps_spoof_rate", "gyro_stuck",
       "gnss_pseudorange", "gnss_satellites", "gnss_range_sigma", "raim", "sat_fault_prn", "sat_faults", "sat_fault_bias",
       "sat_fault_rate", "gnss_tight", "gnss_rate_sigma", "gnss_orbits", "gnss_multipath", "gnss_multipath_tau",
       "gnss_canyons", "gnss_canyon_keep", "gnss_scene_visibility", "gnss_sky_seed", "gnss_reacquire",
-      "gnss_reflection_prob", "gnss_reflection_bias", "gnss_jamming", "gps_jammers_known",
+      "gnss_reflection_prob", "gnss_reflection_bias", "gnss_specular", "gnss_jamming", "gps_jammers_known",
       "sensor_mismatch", "truth_gnss_range_sigma", "truth_gnss_rate_sigma", "truth_gnss_multipath",
       "timing_model", "device_clock_bias", "device_clock_drift", "sample_jitter", "cpu_delay",
       "vo_drop_prob", "vo_dup_prob", "calib_change_t", "calib_vo_scale", "calib_vo_bias", "correlated_outages",
@@ -287,6 +287,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       "profile_id", "profile_source", "profile_status", "profile_schema", "mass_kg", "inertia", "arm_m", "cg_m", "rotor_radius_m", "rotor_aero", "rotor_climb_k", "rotor_glide_k", "rotor_ct", "rotor_lift", "rotor_merit", "rotor_height_m", "body_cda",
       "yaw_moment", "battery_wh", "hover_w", "efficiency", "wing_area_per_mass", "wing_cd0", "wing_cl_max",
       "atmosphere", "site_elevation", "sea_pressure", "visibility", "rain_mm_h", "wind_zone", "ridge_lift", "scene_vision", "light", "scene_boxes", "buildings", "building_clearance", "safe_landing", "ground_cover", "antennas",
+      "uwb_anchors", "uwb_sigma", "uwb_survey_sigma", "uwb_drop_prob", "uwb_nlos_bias", "uwb_failed", "uwb_fail_at", "moving_roof", "reject_moving",
       "utm_flights", "adsb_traffic", "adsb_drop", "adsb_sigma", "utm_origin", "utm_deconflict", "utm_time_buffer",
       "utm_traffic_margin", "trajectory", "waypoints", "mission_end", "airspeed", "airspeed_faults", "airspeed_fault_scale", "optical_flow", "radar_velocity", "lidar", "lidar_beams", "onboard_map", "lidar_odometry", "lidar_motion_comp", "lidar_rings", "lidar_columns", "landing_target",
       "radar_altimeter", "altimeter_spoofs", "altimeter_spoof_rate", "altimeter_check", "buildings_surveyed"};
@@ -616,7 +617,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   s.air_defenses = parseZones(c, "air_defenses");
   s.ew_routing = c.number("ew_routing", 1.0) != 0.0;
   s.jam_cost = c.number("jam_cost", s.jam_cost);
-  s.nav_aware_routing = c.number("nav_aware_routing", 0.0) != 0.0;
+  s.nav_aware_routing = integer(c, "nav_aware_routing", 0, 0, 2);
   s.wind_changes = parseWindChanges(c);
   s.coop_localization = c.number("coop_localization", 1.0) != 0.0;
   s.coop_range = c.number("coop_range", s.coop_range);
@@ -944,6 +945,7 @@ Scenario Scenario::fromConfig(const Config& c) {
   wing.area_per_mass = bounded("wing_area_per_mass", wing.area_per_mass, 0.001, 2.0);
   wing.cd0 = bounded("wing_cd0", wing.cd0, 0.001, 1.0);
   wing.cl_max = bounded("wing_cl_max", wing.cl_max, 0.1, 4.0);
+  s.gps_blend_s = bounded("gps_blend_s", 0.0, 0.0, 10.0);
   Weather& w = s.wind.weather;
   w.enabled = integer(c, "atmosphere", 0, 0, 1) != 0;
   w.temperature = s.ambient_temp;
@@ -1009,6 +1011,33 @@ Scenario Scenario::fromConfig(const Config& c) {
       require(false, e.what());
     }
   }
+  s.gnss_specular = integer(c, "gnss_specular", 0, 0, 1) != 0;
+  require(!s.gnss_specular || (s.gnss_scene_visibility && s.buildings), "gnss_specular needs gnss_scene_visibility and buildings");
+  if (c.has("uwb_anchors")) {
+    const auto v = c.numbers("uwb_anchors");
+    require(!v.empty() && v.size() % 3 == 0 && v.size() <= 48, "uwb_anchors needs 1 to 16 north east height triples");
+    for (std::size_t i = 0; i < v.size(); i += 3) {
+      require(std::abs(v[i]) <= kMaxDistance && std::abs(v[i + 1]) <= kMaxDistance && std::abs(v[i + 2]) <= 5000,
+              "uwb_anchors must be within the map");
+      s.uwb_anchors.emplace_back(v[i], v[i + 1], -v[i + 2]);
+    }
+    s.uwb_sigma = bounded("uwb_sigma", s.uwb_sigma, 0.01, 10.0);
+    s.uwb_survey_sigma = bounded("uwb_survey_sigma", 0.0, 0.0, 10.0);
+    s.uwb_drop_prob = bounded("uwb_drop_prob", 0.0, 0.0, 1.0);
+    s.uwb_nlos_bias = bounded("uwb_nlos_bias", s.uwb_nlos_bias, 0.0, 100.0);
+    s.uwb_failed = integer(c, "uwb_failed", 0, 0, static_cast<int>(s.uwb_anchors.size()));
+    s.uwb_fail_at = bounded("uwb_fail_at", 0.0, 0.0, s.duration);
+    require(!c.has("uwb_fail_at") || s.uwb_failed > 0, "uwb_fail_at needs a failed anchor number");
+  }
+  if (c.has("moving_roof")) {
+    const auto v = c.numbers("moving_roof");
+    require(s.camera_flight && v.size() == 6 && std::abs(v[0]) <= kMaxDistance && std::abs(v[1]) <= kMaxDistance &&
+                std::hypot(v[2], v[3]) <= 100.0 && v[4] > 0 && v[4] <= 100.0 && v[5] > 0 && v[5] <= 100.0,
+            "moving_roof needs camera_flight and north east vn ve length width (m, m/s)");
+    std::copy(v.begin(), v.end(), s.moving_roof.begin());
+  }
+  s.reject_moving = integer(c, "reject_moving", 0, 0, 1) != 0;
+  require(!s.reject_moving || s.camera_flight, "reject_moving needs camera_flight");
   s.safe_landing = integer(c, "safe_landing", 0, 0, 1) != 0;
   s.ground_cover = parseCover(c.text("ground_cover", ""));
   s.scene_vision = integer(c, "scene_vision", 0, 0, 1) != 0;
@@ -1029,6 +1058,7 @@ Scenario Scenario::fromConfig(const Config& c) {
       require(on || value.find_first_not_of(" 0.") == std::string::npos, std::string(key) + " needs " + owner + " = 1");
     }
   };
+  need(!s.uwb_anchors.empty(), "uwb_anchors", {"uwb_sigma", "uwb_survey_sigma", "uwb_drop_prob", "uwb_nlos_bias", "uwb_failed", "uwb_fail_at"});
   need(s.gnss_scene_visibility, "gnss_scene_visibility", {"gnss_reacquire", "gnss_reflection_prob", "gnss_reflection_bias"});
   need(s.gnss_pseudorange, "gnss_pseudorange", {"sat_faults", "gnss_jamming"});
   need(s.airspeed, "airspeed", {"airspeed_faults"});

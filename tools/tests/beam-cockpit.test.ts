@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { decode, pack } from "../glb.ts";
 
 // The page, as far as starting a flight needs it.
 const elements = new Map<string, { hidden: boolean; textContent: string }>();
 const element = (id: string) => elements.get(id) ?? (elements.set(id, Object.assign({ hidden: true, textContent: "" }, { querySelectorAll: () => [] })), elements.get(id)!);
-Object.assign(globalThis, { document: { getElementById: element }, window: globalThis, matchMedia: () => ({ matches: false }) });
+Object.assign(globalThis, { document: { getElementById: element, body: { classList: { toggle() {}, remove() {} } } }, window: globalThis, matchMedia: () => ({ matches: false }) });
 const { Cockpit } = await import("../../dashboard/live/beam-cockpit.ts");
 
 /** A cockpit whose aircraft arrive after so many ms, or fail to (negative). */
@@ -88,12 +89,13 @@ test("one aircraft turns in the hangar however often it is picked, and stops whe
   const frames = new Map<number, (now: number) => void>();
   let id = 0;
   Object.assign(document, { createElement: () => ({ getContext: () => any, addEventListener() {} }) });
+  const packed = new Map(["vbat", "mavic3", "mq9"].map((id) => [`assets/aircraft/${id}.mesh`, pack(decode(new Uint8Array(readFileSync(new URL(`../../dashboard/live/assets/aircraft/${id}.glb`, import.meta.url))).buffer))]));
   Object.assign(globalThis, {
     requestAnimationFrame: (run: (now: number) => void) => (frames.set(++id, run), id),
     cancelAnimationFrame: (id: number) => frames.delete(id),
     fetch: async (path: string) => {
       if (path.includes("vbat")) await new Promise((done) => setTimeout(done, 15));
-      return new Response(readFileSync(new URL("../../dashboard/live/" + path, import.meta.url)));
+      return new Response(packed.get(path) as BodyInit);
     },
   });
   Object.assign(element("aircraft"), { querySelectorAll: () => [] });

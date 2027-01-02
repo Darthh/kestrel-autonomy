@@ -9,11 +9,20 @@
     <link rel="canonical" href="https://kestrel-autonomy.com/live/nav" />
     <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
     <link rel="stylesheet" href="identity.css" />
+    <link rel="stylesheet" href="loading.css" />
     <link rel="stylesheet" href="nav.css" />
     <link rel="stylesheet" href="kestrel.css" />
     <script type="module" src="../gate.js"></script>
   </head>
   <body>
+    <div id="loading" class="loading" style="--place:url(assets/beam/san-diego/whole-small.webp)">
+      <i class="loading-mark" aria-hidden="true"></i>
+      <progress max="1" value="0" aria-label="Loading"></progress>
+      <strong>KestrelNav</strong>
+      <p class="doing" role="status">Loading the map</p>
+      <p class="fact"></p>
+      <button type="button" hidden></button>
+    </div>
     <main>
       <canvas id="scene" aria-hidden="true"></canvas>
       <canvas id="overlay" tabindex="0" role="application" aria-label="Map. Before a flight, select the ground to add a point to the route and drag a point to move it. In flight, drag to look around and select the ground to send the drone there. Scroll to zoom."></canvas>
@@ -98,7 +107,7 @@
         <p id="flaw" role="status"></p>
         <button type="button" id="launch" class="go" disabled>Start the flight</button>
       </section>
-      <p id="status" role="status">Loading the map</p>
+      <p id="status" role="status" hidden></p>
     </main>
     <script type="module" src="nav.js"></script>
   </body>

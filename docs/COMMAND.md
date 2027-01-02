@@ -153,6 +153,8 @@ Within about a kilometer of you, roads show their real lanes, turn arrows, cross
 
 **Fly a Drone/Jet** opens the hangar, which shows each aircraft with the flag of its lead developer's country, all together or by **Reusable drones**, **Single-use drones** and **Jets**. The jets fly only in KestrelBeam. Pick one and select **Fly it** to start above the place you were looking at. **C** changes between the view from the nose and the view from behind.
 
+In the F-16C, F-35A, F-15C, F-15E, F-15EX, F/A-18C and F/A-18E, **C** puts you in the pilot's seat instead. Each has a cockpit of its own, whose stick, throttle, dials and screens follow your flight. The head-up display marks the horizon, where the jet really goes, your starting point and your target over the land itself. In the F-35A the helmet shows it. Drag to look round, and let go to look ahead again. Scroll to lean in to an instrument. Aircraft without a pilot on board keep the view from the nose.
+
 | Action | Keys | Gamepad and touch |
 | --- | --- | --- |
 | Multirotors and helicopters: fly ahead, back and sideways | W A S D | Right stick |
@@ -237,13 +239,14 @@ The servers are one Durable Object of Cloudflare's for each area ([`worker/beam.
 
 ## Fly from Florida to Havana
 
-Open [Florida Sim](https://kestrel-autonomy.com/live/#florida-sim) to the right of **V-BAT Sim**. It is KestrelBeam on a map of 248 × 296 km, from Homestead in Florida over the Keys and the Florida Strait to Havana, Cuba, with the same hangar, controls, instruments and servers. From Homestead's runway to the Capitolio it is 328 km.
+Open [Florida Sim](https://kestrel-autonomy.com/live/#florida-sim) to the right of **V-BAT Sim**. It is KestrelBeam on a map of 280 × 336 km, from Miami in Florida over the Keys and the Florida Strait to Havana, Cuba, with the same hangar, controls, instruments and servers. From Homestead's runway to the Capitolio it is 328 km.
 
 | Part | Holds |
 | --- | --- |
+| Miami | Downtown and Brickell, the port, South Beach, Key Biscayne, Coral Gables and Kendall. The map ends at 25.79° N, just short of Miami International Airport |
 | Homestead | Homestead Air Reserve Base with its flight line, the speedway, Turkey Point, Florida City and the edge of the Everglades |
-| Florida Keys | Key Largo to Key West along the Overseas Highway: the Seven Mile Bridge, the old rail bridge at Bahia Honda, the reef lighthouses, Naval Air Station Key West and the old town |
-| Cuba | Havana from Marina Hemingway to Cojímar, with El Morro, El Capitolio, Vedado and José Martí Airport, the port with its piers, the Casablanca shipyard, the container terminal and the refinery, then the bridge at Bacunayagua, Matanzas and Varadero |
+| Florida Keys | Key Largo to Key West along the Overseas Highway: the Seven Mile Bridge, the old rail bridge at Bahia Honda, the reef lighthouses, Naval Air Station Key West and the old town. Fort Jefferson in the Dry Tortugas lies 110 km further west |
+| Cuba | Havana from Marina Hemingway to Cojímar, with El Morro, El Capitolio, Vedado and José Martí Airport, the port with its piers, the Casablanca shipyard, the container terminal and the refinery, then the bridge at Bacunayagua, Matanzas and Varadero. West of Havana to the port of Mariel, and the towns of the plain to the south, from Artemisa to Güines and Jovellanos |
 
 Fly low to see the detail. Within about 500 m the houses get balconies, porches, shutters, water tanks and air conditioners, and within 60 m of the ground, except on a phone, the grass is made of blades that bend in the wind. That grass grows on the San Diego maps too.
 
@@ -361,7 +364,7 @@ The **Command** view (the default) draws the picture an operator's C2 software w
 
 The **Drone type** buttons beside **Under** filter the aircraft dropdown and the gallery together. Choose **All** to see everything. Every model starts in a group. **Single-use drones** holds the one-way and loitering designs, such as the Shahed-136, Lancet and FP-1. **Reusable drones** holds aircraft that land and fly again. Every aircraft in both groups can fly in a plan. To reorganize the collection, select an aircraft and change **Group** below the preview. Group choices stay in this browser and have no effect on a plan or on the aircraft’s behavior.
 
-Open **Menu → Aircraft hangar** and select one of 42 aircraft from the gallery or the dropdown. Each flag shows the lead developer’s country. Choose **Studio**, **Top**, **Side** or **Under**, then drag or use the arrow keys to orbit. Beside the aircraft name, the hangar lists its average cost, maximum speed, maximum height (service ceiling) and maximum range from public reports; a "~" marks an estimate where sources disagree or publish no figure. Every aircraft offers **Use in plan**, and the preflight review repeats the reported figures. In the simulator a single-use drone flies the same unarmed survey as any other aircraft and returns to base; no warhead or strike is modelled.
+Open **Menu → Aircraft hangar** and select one of 47 aircraft from the gallery or the dropdown. Each flag shows the lead developer’s country. Choose **Studio**, **Top**, **Side** or **Under**, then drag or use the arrow keys to orbit. Beside the aircraft name, the hangar lists its average cost, maximum speed, maximum height (service ceiling) and maximum range from public reports; a "~" marks an estimate where sources disagree or publish no figure. Every aircraft offers **Use in plan**, and the preflight review repeats the reported figures. In the simulator a single-use drone flies the same unarmed survey as any other aircraft and returns to base; no warhead or strike is modelled.
 
 **Sort by** orders the gallery and aircraft dropdown together. The hangar opens with **Name** sorted A–Z. Choose **Country** to group aircraft alphabetically by country, **Creation date** for newest debuts first, or **Avg cost**, **Max speed**, **Max range** or **Max height** for highest values first. Use the arrow to reverse the order. Sorting keeps your selection and **Drone type** filter.
 
@@ -373,7 +376,9 @@ The debut year refers to a first flight, public unveiling or release. When an ex
 
 [Open X-BAT in the hangar](https://kestrel-autonomy.com/live/?hangar=xbat) to inspect the model in its gray digital camouflage, measured from photographs of the first full-size prototype, its bay doors shut. [Shield AI describes X-BAT](https://shield.ai/shield-ai-unveils-x-bat-an-ai-piloted-vtol-fighter-jet-for-contested-environments/) as an uncrewed jet designed for vertical takeoff and landing with Hivemind autonomy. The hangar and preflight panel show [Shield AI’s published cruise speed of Mach 0.80](https://shield.ai/x-bat/) for reference, and its plan flies the tail-sitter model at 250 m/s. Opening the preview leaves the default Mission Bay survey and its three V-BATs unchanged.
 
-All 42 models are unarmed visual approximations in normalized display units. V-BAT and X-BAT use the tail-sitter simulation. Ghost-X, Bolt, both Fire Scout variants, the DJI Mavic 3, Autel EVO Max, Vampire and the FPV quadcopter use generic rotor dynamics. The other fixed-wing aircraft, from the MQ-9 Reaper to the Shahed-136, use a generic VTOL wing approximation.
+All 47 models are unarmed visual approximations in normalized display units. V-BAT, X-BAT, Omen and Roadrunner use the tail-sitter simulation. Ghost-X, Bolt, Anvil, both Fire Scout variants, the DJI Mavic 3, Autel EVO Max, Vampire and the FPV quadcopter use generic rotor dynamics. The other fixed-wing aircraft, from the MQ-9 Reaper to the Shahed-136, use a generic VTOL wing approximation.
+
+Five aircraft of Anduril's that are new or still to come, the YFQ-44A Fury, Omen, Roadrunner, Anvil and Altius-600, were measured from public photos: the cameras of the photos were worked out, and each model's outline was laid over them. What no photo shows, such as Omen's belly and the insides of ducts, is made up. Anduril publishes few figures, so most of those in the hangar are estimates, marked with ~. Measured against the missile of known length under its wing in an Air Force photo, the Fury is about 32 ft long, not the 20 ft that is often repeated.
 
 ### Each aircraft flies its own survey
 
@@ -383,7 +388,7 @@ Winged aircraft follow each lane as a line and turn between lanes at their bank 
 
 ### Edit the models in Blender
 
-Open the [fleet scene](../design/Kestrel-Fleet.blend) to compare all 42 models. Each aircraft has its own collection and a parent object named after its model ID. The individual files below include a camera, lighting and a studio floor. Press **F12** in any one of them to render the aircraft.
+Open the [fleet scene](../design/Kestrel-Fleet.blend) to compare all 47 models. Each aircraft has its own collection and a parent object named after its model ID. The individual files below include a camera, lighting and a studio floor. Press **F12** in any one of them to render the aircraft.
 
 ![Blender studio renders of the ten Kestrel aircraft](assets/blender-fleet.jpg)
 
@@ -407,6 +412,11 @@ Open the [fleet scene](../design/Kestrel-Fleet.blend) to compare all 42 models. 
 | Hangar preview | Editable scene | Web model |
 | --- | --- | --- |
 | [Northrop Grumman X-47B](https://kestrel-autonomy.com/live/?hangar=x47b) | [X-47B.blend](../design/X-47B.blend) | [x47b.glb](../dashboard/live/assets/aircraft/x47b.glb) |
+| [Anduril YFQ-44A Fury](https://kestrel-autonomy.com/live/?hangar=fury) | [YFQ-44A-Fury.blend](../design/YFQ-44A-Fury.blend) | [fury.glb](../dashboard/live/assets/aircraft/fury.glb) |
+| [Anduril Omen](https://kestrel-autonomy.com/live/?hangar=omen) | [Omen.blend](../design/Omen.blend) | [omen.glb](../dashboard/live/assets/aircraft/omen.glb) |
+| [Anduril Roadrunner](https://kestrel-autonomy.com/live/?hangar=roadrunner) | [Roadrunner.blend](../design/Roadrunner.blend) | [roadrunner.glb](../dashboard/live/assets/aircraft/roadrunner.glb) |
+| [Anduril Anvil](https://kestrel-autonomy.com/live/?hangar=anvil) | [Anvil.blend](../design/Anvil.blend) | [anvil.glb](../dashboard/live/assets/aircraft/anvil.glb) |
+| [Anduril Altius-600](https://kestrel-autonomy.com/live/?hangar=altius600) | [Altius-600.blend](../design/Altius-600.blend) | [altius600.glb](../dashboard/live/assets/aircraft/altius600.glb) |
 | [Dassault nEUROn](https://kestrel-autonomy.com/live/?hangar=neuron) | [nEUROn.blend](../design/nEUROn.blend) | [neuron.glb](../dashboard/live/assets/aircraft/neuron.glb) |
 | [General Atomics Avenger](https://kestrel-autonomy.com/live/?hangar=avenger) | [Avenger.blend](../design/Avenger.blend) | [avenger.glb](../dashboard/live/assets/aircraft/avenger.glb) |
 | [LUCAS](https://kestrel-autonomy.com/live/?hangar=lucas) | [LUCAS.blend](../design/LUCAS.blend) | [lucas.glb](../dashboard/live/assets/aircraft/lucas.glb) |
@@ -443,7 +453,7 @@ For more on the civilian camera drones, see [DJI’s Mavic 3 introduction](https
 
 #### Regenerate the artwork
 
-The [detailed MQ-9 Reaper](../tools/fine_reaper.py), [detailed X-BAT and V-BAT](../tools/fine_models.py), [detailed jets](../tools/fine_jets.py), [detailed Predator, Fire Scouts, Ghost-X and LUCAS](../tools/fine_us.py), [detailed Ukrainian drones](../tools/fine_ukraine.py), [detailed Russian drones](../tools/fine_russia.py), [detailed Turkish drones](../tools/fine_turkey.py), [detailed Iranian and Chinese drones](../tools/fine_asia.py), [detailed Hermes 900, Shadow and Ghost Bat](../tools/fine_allied.py), [detailed Mavic 3, EVO Max and Bolt](../tools/fine_cameras.py), [detailed Shahed drones and Gerbera](../tools/fine_deltas.py) and [detailed Switchblade 600, HX-2, Warmate, Hornet and Harop](../tools/fine_loiter.py) share a [studio setup](../tools/aircraft_studio.py). The generator writes the 42 standalone scenes, the combined fleet and the web models. KestrelBeam's crewed jets, the [F-16C](../tools/fine_f16.py), [F-35A](../tools/fine_f35.py), [F-15C, E and EX](../tools/fine_f15.py) and [F/A-18C and E](../tools/fine_hornets.py), share a [fighter toolkit](../tools/fighter_kit.py). They They are built only by name, with `-- --only f16`, `f35`, `f15c`, `f15e`, `f15ex`, `fa18c` or `fa18e`. Aircraft with wheels, skids or detachable legs hold two versions in one file: parts named `Gear_` belong to the version on the ground, and parts named `Stowed_`, the shut bay doors, to the version in the air. The live 3D view shows the second above 8 m. In a Blender scene they are the "gear down" and "gear up" collections. Back up any hand edits first. Run this command from the repository root with Blender 5.2.
+The [Fury](../tools/fine_fury.py), [Omen](../tools/fine_omen.py), [Roadrunner](../tools/fine_roadrunner.py), [Anvil](../tools/fine_anvil.py), [Altius-600](../tools/fine_altius.py), [detailed MQ-9 Reaper](../tools/fine_reaper.py), [detailed X-BAT and V-BAT](../tools/fine_models.py), [detailed jets](../tools/fine_jets.py), [cockpits of the fighters](../tools/fine_cockpits.py), [detailed Predator, Fire Scouts, Ghost-X and LUCAS](../tools/fine_us.py), [detailed Ukrainian drones](../tools/fine_ukraine.py), [detailed Russian drones](../tools/fine_russia.py), [detailed Turkish drones](../tools/fine_turkey.py), [detailed Iranian and Chinese drones](../tools/fine_asia.py), [detailed Hermes 900, Shadow and Ghost Bat](../tools/fine_allied.py), [detailed Mavic 3, EVO Max and Bolt](../tools/fine_cameras.py), [detailed Shahed drones and Gerbera](../tools/fine_deltas.py) and [detailed Switchblade 600, HX-2, Warmate, Hornet and Harop](../tools/fine_loiter.py) share a [studio setup](../tools/aircraft_studio.py). The generator writes the 47 standalone scenes, the combined fleet and the web models. KestrelBeam's crewed jets, the [F-16C](../tools/fine_f16.py), [F-35A](../tools/fine_f35.py), [F-15C, E and EX](../tools/fine_f15.py) and [F/A-18C and E](../tools/fine_hornets.py), share a [fighter toolkit](../tools/fighter_kit.py). They They are built only by name, with `-- --only f16`, `f35`, `f15c`, `f15e`, `f15ex`, `fa18c` or `fa18e`. Aircraft with wheels, skids or detachable legs hold two versions in one file: parts named `Gear_` belong to the version on the ground, and parts named `Stowed_`, the shut bay doors, to the version in the air. The live 3D view shows the second above 8 m. In a Blender scene they are the "gear down" and "gear up" collections. Back up any hand edits first. Run this command from the repository root with Blender 5.2.
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 --python tools/aircraft_models.py

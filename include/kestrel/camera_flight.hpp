@@ -25,6 +25,8 @@ inline constexpr MapMatchSpec kOtherCapture{0.6, 0.1, 15.0, 3.0};
 
 // A strapped-down camera that looks straight down through the airframe, image top forward.
 struct FrameSpec {
+  std::array<double, 6> moving_roof{};
+  bool reject_moving = false;
   Lens lens{320, 240, 160.0, 159.5, 119.5, -0.08};  // 90 x 74 degrees, barrel distortion of 8 % at 45 degrees
   double readout = 0.010;        // s from the first row to the last (rolling shutter)
   double exposure = 0.002;       // s in full daylight; longer in less light, up to
@@ -45,6 +47,7 @@ class PhotoCamera {
               std::uint64_t seed);
   // The picture whose middle row is exposed at `t`. `rate` is the true body rate, rad/s.
   GreyImage shoot(double t, const TruthState& truth, const Vec3& rate, const Terrain& terrain);
+  bool movingAt(const Vec2& p) const;
   double water() const { return water_; }  // share of the last picture that is water
 
  private:
@@ -57,6 +60,7 @@ class PhotoCamera {
   std::vector<Vec3> rays_;  // body frame, at the nodes of a coarse grid
   std::vector<float> noise_;
   Rng rng_;
+  std::vector<bool> foreground_;
 };
 
 // What runs on the drone: frames in, body velocities and overhead pictures out.
@@ -87,6 +91,7 @@ class CameraNav {
     int frames = 0, velocities = 0;
     double seconds = 0.0;  // of processing
   };
+  int movingRejected() const { return moving_rejected_; }
   const GreyImage& frame() const { return frame_; }
   const std::vector<Track>& tracks() const { return tracks_; }
   const std::optional<Velocity>& velocity() const { return velocity_; }  // from the last frame
@@ -106,7 +111,7 @@ class CameraNav {
   double last_t_ = -1.0;
   Quat turned_ = Quat::Identity();  // body, since the last frame, by the gyro
   Vec3 rate_ = Vec3::Zero(), last_rate_ = Vec3::Zero();  // the gyro now, and at the last frame
-  int samples_ = 0;
+  int samples_ = 0, moving_rejected_ = 0;
   std::optional<Pyramid> before_;
   std::vector<Corner> corners_;
   GreyImage frame_;

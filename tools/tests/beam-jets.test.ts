@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { decode, models, previewPoints } from "../../dashboard/live/airframes.ts";
+import { models, previewPoints } from "../../dashboard/live/airframes.ts";
 import { engine } from "../../dashboard/live/beam-audio.ts";
 import { Flight, opening } from "../../dashboard/live/beam-flight.ts";
 import type { Input, World } from "../../dashboard/live/beam-flight.ts";
 import { deflection } from "../../dashboard/live/beam-surfaces.ts";
 import { fastest, jets, limit, names, sound } from "../../dashboard/live/jets.ts";
+import { decode } from "../glb.ts";
 
 /** Flat ground as wide as an area of KestrelBeam. */
 const world: World = { half: [28000, 21500], ground: () => 10, parts: () => [] };

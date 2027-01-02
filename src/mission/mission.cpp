@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
+#include <utility>
 
 #include "kestrel/landing_spot.hpp"
 #include "kestrel/route3d.hpp"
@@ -567,7 +568,9 @@ bt::Status Mission::flyTo(const Vec3& target, double tolerance, bool entering, b
     map_changed_ = false;
     blocked = routeBlocked();
   }
-  if (entering || new_goal || others || zones_moved_ || tighter || held || blocked) {
+  const bool changed = s_.nav_aware_routing == 2 && !s_.map_featureless.empty() && in_.t - route_t_ > kRecheck &&
+                       (route_gps_ != in_.gps_aiding || route_vo_ != in_.vo_aiding);
+  if (entering || new_goal || others || zones_moved_ || tighter || held || blocked || changed) {
     if (!new_goal && !entering && blocked) log("replan", "an obstacle the survey lacks is in the way");
     if (!new_goal && !entering && others) {
       const auto on = activeZones();
@@ -743,10 +746,56 @@ bool Mission::planRoute(const Vec3& goal, bool transit) {
   zones_planned_ = activeZones();
   zones_moved_ = false;
   if (!s_.path_planning) return true;
-  std::vector<Zone> costly = knownJammers(transit);
+  const auto baseline = knownJammers(transit);
+  std::vector<Zone> costly = baseline;
   if (s_.nav_aware_routing) {
     for (const Zone& z : s_.map_featureless) costly.push_back(z);
   }
+  const bool adaptive = s_.nav_aware_routing == 2 && !s_.map_featureless.empty();
+  if (adaptive) {
+    route_t_ = in_.t;
+    route_gps_ = in_.gps_aiding;
+    route_vo_ = in_.vo_aiding;
+  }
+  // Both candidates have passed the same clearance checks.
+  const auto choose = [&](auto& detour, const auto& shorter) {
+    std::vector<std::vector<Vec2>> paths;
+    std::vector<RouteScoreInputs> scores;
+    for (const auto* route : {&shorter, &std::as_const(detour)}) {
+      auto& path = paths.emplace_back();
+      path.push_back(in_.nav.p.head<2>());
+      double distance = 0.0, bare = 0.0, shadow = 0.0;
+      for (const auto& p : *route) {
+        const Vec2 q = p.template head<2>();
+        const Vec2& prev = path.back();
+        const double length = (q - prev).norm();
+        distance += length;
+        bare += costlyLength(prev, q, s_.map_featureless, in_.t);
+        const Vec2 mid = 0.5 * (q + prev);
+        if (map_) {
+          const Vec3 rx(mid.x(), mid.y(), route_end_.z());
+          for (const Vec3& dir : {Vec3(0.8, 0, -0.6), Vec3(-0.8, 0, -0.6), Vec3(0, 0.8, -0.6), Vec3(0, -0.8, -0.6)})
+            if (!gnssLineOfSight(*map_, rx, dir)) shadow += length * 0.25;
+        }
+        path.push_back(q);
+      }
+      const double span = std::max(1.0, distance);
+      const double sigma = horizontalSigma(in_.pos_cov);
+      // shortcut: approximate drift from exposure time and uncertainty, refit rates after field replay.
+      const double exposure = bare * (in_.gps_aiding ? 0.09 : 0.32) + shadow * (in_.vo_aiding ? 0.04 : 0.24);
+      const double predicted = sigma + exposure * (1.0 + std::min(sigma, 5.0) / 5.0) / sightSpeed();
+      const double home = (goal - home_).head<2>().norm();
+      scores.push_back({predicted, 1.0 - bare / span, 1.0 - shadow / span, legCost(distance + home), in_.battery - s_.battery_reserve,
+                        in_.gps_aiding, in_.vo_aiding});
+    }
+    const RouteChoice pick = selectRoute(paths, scores);
+    if (pick.index != 1 && !shorter.empty()) detour = shorter;
+    if (!pick.feasible && !detour.empty() && (goal - home_).head<2>().norm() > 1.0 && rth_reason_.empty()) {
+      rth_reason_ = "battery_low";
+      log("rth", "battery_low: neither route leaves the return reserve");
+    }
+    log("route_choice", !pick.feasible ? "reserve" : pick.index == 0 ? "shorter" : "detour");
+  };
   if (map_) {
     RouteLimits limits;
     limits.margin = route_margin_ = mapMargin();
@@ -757,6 +806,7 @@ bool Mission::planRoute(const Vec3& goal, bool transit) {
     // A survey point inside a building, or too close over a hill, is flown above instead.
     if (!vtol_ && !skill_ && to_home.norm() > 1.0) route_end_.z() = std::min(goal.z(), -clearHeight(*map_, goal.head<2>(), limits.margin));
     route_ = planRoute3d(in_.nav.p, route_end_, *map_, limits, zones_, in_.t, costly, s_.jam_cost);
+    if (adaptive) choose(route_, planRoute3d(in_.nav.p, route_end_, *map_, limits, zones_, in_.t, baseline, s_.jam_cost));
     if (route_.empty()) {
       log("no_route", "goal unreachable around the buildings and no-fly zones; flying direct under the safety monitor");
       return false;
@@ -766,8 +816,8 @@ bool Mission::planRoute(const Vec3& goal, bool transit) {
     return true;
   }
   if (std::count(zones_planned_.begin(), zones_planned_.end(), 1) == 0 && !s_.nav_aware_routing) return true;
-  const std::vector<Vec2> path = planPath(in_.nav.p.head<2>(), goal.head<2>(), zones_, zoneMargin(), in_.t, 10.0,
-                                          costly, s_.jam_cost);
+  auto path = planPath(in_.nav.p.head<2>(), goal.head<2>(), zones_, zoneMargin(), in_.t, 10.0, costly, s_.jam_cost);
+  if (adaptive) choose(path, planPath(in_.nav.p.head<2>(), goal.head<2>(), zones_, zoneMargin(), in_.t, 10.0, baseline, s_.jam_cost));
   if (path.empty()) {
     log("no_route", "goal unreachable around the no-fly zones; flying direct under the safety monitor");
     return false;

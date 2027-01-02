@@ -1,4 +1,5 @@
 #include "kestrel/camera_flight.hpp"
+#include "kestrel/slam.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -76,16 +77,27 @@ PhotoCamera::PhotoCamera(const FrameSpec& spec, std::shared_ptr<const PhotoGroun
   while (noise_.size() < (1U << 16U)) noise_.push_back(static_cast<float>(rng_.normal()));
 }
 
+bool PhotoCamera::movingAt(const Vec2& p) const {
+  if (foreground_.empty() || !p.allFinite()) return false;
+  const int x = static_cast<int>(std::round(p.x())), y = static_cast<int>(std::round(p.y()));
+  return x >= 0 && y >= 0 && x < lens_.width && y < lens_.height && foreground_[static_cast<std::size_t>(y * lens_.width + x)];
+}
+
 GreyImage PhotoCamera::shoot(double t, const TruthState& truth, const Vec3& rate, const Terrain& terrain) {
   const int w = lens_.width, h = lens_.height, columns = w / kNode + 1, rows = h / kNode + 1;
   const double exposure = std::min(spec_.exposure / light_, spec_.longest);
   // The photo's pixel that each node of the grid looks at when its row starts and ends its exposure, and how wet it is there.
   struct Node {
     Eigen::Array4f look = Eigen::Array4f::Zero();
+    Eigen::Array4f roof = Eigen::Array4f::Zero();
     float wet = 0.0F;
     bool ok = false;
   };
   std::vector<Node> nodes(static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows));
+  const auto& roof = spec_.moving_roof;
+  const Vec2 centre(roof[0] + t * roof[2], roof[1] + t * roof[3]);
+  const double top = roof[4] > 0 ? terrain.height(centre.x(), centre.y()) + 2.0 : 0.0;
+  const bool moving = roof[4] > 0 && -truth.p.z() > top;
   double smear = 0.0;
   water_ = 0.0;
   const double height = std::max(0.3, -truth.p.z() - terrain.height(truth.p.x(), truth.p.y()));
@@ -109,6 +121,12 @@ GreyImage PhotoCamera::shoot(double t, const TruthState& truth, const Vec3& rate
         const auto s = groundAlong(terrain, from[k], ray);
         ok = ok && s;
         hit[k] = from[k] + s.value_or(0.0) * ray;
+        if (moving && ray.z() > 1e-6) {
+          const double depth = (-top - from[k].z()) / ray.z();
+          const double tau = middle + (k == 0 ? -0.5 : 0.5) * exposure;
+          const Vec2 local = (from[k] + depth * ray).head<2>() - centre - tau * Vec2(roof[2], roof[3]);
+          node.roof.segment<2>(static_cast<int>(2 * k)) = local.cast<float>().array();
+        }
       }
       if (!ok) continue;
       node.ok = true;
@@ -135,6 +153,8 @@ GreyImage PhotoCamera::shoot(double t, const TruthState& truth, const Vec3& rate
   const double collected = spec_.well * light_ * exposure / spec_.exposure;  // electrons in a white pixel
   GreyImage image{w, h, {}};
   image.pixels.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+  if (moving) foreground_.assign(image.pixels.size(), false);
+  else foreground_.clear();
   double sum = 0.0;
   auto at = static_cast<std::size_t>(rng_.uniform() * static_cast<double>(noise_.size()));
   for (int r = 0; r < h; ++r) {
@@ -147,6 +167,8 @@ GreyImage PhotoCamera::shoot(double t, const TruthState& truth, const Vec3& rate
       if (a.ok && b.ok && d.ok && e.ok) {
         const Eigen::Array4f g = (1 - fr) * ((1 - fc) * a.look + fc * b.look) + fr * ((1 - fc) * d.look + fc * e.look);
         const float wet = (1 - fr) * ((1 - fc) * a.wet + fc * b.wet) + fr * ((1 - fc) * d.wet + fc * e.wet);
+        Eigen::Array4f local = Eigen::Array4f::Zero();
+        if (moving) local = (1 - fr) * ((1 - fc) * a.roof + fc * b.roof) + fr * ((1 - fc) * d.roof + fc * e.roof);
         double total = 0.0;
         for (int k = 0; k < looks; ++k) {
           const float share = (static_cast<float>(k) + 0.5F) / static_cast<float>(looks);
@@ -155,6 +177,13 @@ GreyImage PhotoCamera::shoot(double t, const TruthState& truth, const Vec3& rate
           if (wet > 0.0F && value >= 0.0) {
             const double old = photo_->at(px + first.x(), py + first.y(), level), fresh = photo_->at(px + second.x(), py + second.y(), level);
             if (old >= 0.0 && fresh >= 0.0) value += wet * (strength * old + (1.0 - strength) * fresh - value);
+          }
+          if (moving) {
+            const double north = local[0] + share * (local[2] - local[0]), east = local[1] + share * (local[3] - local[1]);
+            if (std::abs(north) <= roof[4] / 2 && std::abs(east) <= roof[5] / 2) {
+              foreground_[static_cast<std::size_t>(r * w + c)] = true;
+              value = 150.0 + 70.0 * std::sin(1.8 * north) * std::cos(2.1 * east) + 24.0 * std::sin(north + east);
+            }
           }
           total += value >= 0.0 ? value : kMiddleGrey;
         }
@@ -207,6 +236,7 @@ const std::optional<CameraNav::Velocity>& CameraNav::look(double t, const GreyIm
   ++stats_.frames;
   frame_ = frame;
   tracks_.clear();
+  moving_rejected_ = 0;
   velocity_.reset();
   Pyramid now(frame);
   const double ground = terrain.height(estimate.p.x(), estimate.p.y()), height = -estimate.p.z() - ground;
@@ -228,10 +258,27 @@ const std::optional<CameraNav::Velocity>& CameraNav::look(double t, const GreyIm
         guess.push_back(spec_.lens.project(turn.transpose() * c.point - expected * dt));
       }
       const auto found = trackPoints(*before_, now, from, guess);
+      std::vector<bool> keep;
+      if (spec_.reject_moving) {
+        std::vector<Vec2> observed, predicted;
+        for (std::size_t i = 0; i < found.size(); ++i) {
+          if (!found[i].ok) continue;
+          observed.push_back(found[i].to);
+          predicted.push_back(guess[i]);
+        }
+        keep = rejectMovingPoints(observed, predicted, 3.0, 0.75);
+      }
+      std::size_t valid = 0;
       std::vector<Sighting> sightings;
       const auto after = [&](const Vec2& pixel) { return spec_.readout * (pixel.y() / (spec_.lens.height - 1) - 0.5); };  // s from the middle row
       for (std::size_t i = 0; i < found.size(); ++i) {
         if (!found[i].ok) continue;
+        // A moving surface can fill most of the frame. Bound the consensus by the inertial prediction.
+        const double pixel_limit = 1.5 + 2.0 * dt * spec_.lens.focal / height;
+        if (spec_.reject_moving && (!keep[valid++] || (found[i].to - guess[i]).norm() > pixel_limit)) {
+          ++moving_rejected_;
+          continue;
+        }
         // Each row is exposed at its own time, while the camera turns at the rate it had in that frame.
         const double before = after(from[i]), then = after(found[i].to);
         const Mat3 rows = expRot(-before * (mount.transpose() * rate_before)) * turn * expRot(then * (mount.transpose() * rate_));

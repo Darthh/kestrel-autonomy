@@ -1,6 +1,6 @@
 // What V-BAT Sim draws: a moonlit sea without edges, the vessels on it and the V-BAT, as the eye, a low-light camera or an infrared one sees them.
 // Everything is placed relative to the camera, so nothing shakes 40 km from where the patrol began.
-import { decode } from "./airframes.ts";
+import { fetchMesh } from "./airframes.ts";
 import { Explosion, blastShaders } from "./explosion.ts";
 import * as glsl from "./shaders/vbat.ts";
 import type { Program } from "./beam-scene.ts";
@@ -327,11 +327,7 @@ export class NightScene {
   }
   /** Blender exports the ships in metres. Shield AI lists the V-BAT at 2.9 m tall. */
   async load() {
-    const load = async (path: string) => {
-      const response = await fetch("assets/" + path + ".glb");
-      if (!response.ok) throw Error("Unable to load " + path + ". Reload the page to try again.");
-      return decode(await response.arrayBuffer(), path.startsWith("ships/"));
-    };
+    const load = (path: string) => fetchMesh(path, "Unable to load " + path + ". Reload the page to try again.");
     const [aircraft] = await Promise.all([
       load("aircraft/vbat"),
       ...TRACKS.map(async (model) => {

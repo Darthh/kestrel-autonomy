@@ -118,6 +118,13 @@ struct Scenario {
   std::vector<CoverBox> ground_cover;  // "water|road|people north0 east0 north1 east1, ..."
   // The ground station's antennas; the link uses whichever hears best. Empty: one 2 m above home.
   std::vector<Vec3> antennas;
+  std::vector<Vec3> uwb_anchors;  // surveyed NED coordinates
+  double uwb_sigma = 0.15, uwb_survey_sigma = 0.0, uwb_drop_prob = 0.0, uwb_nlos_bias = 2.0;
+  int uwb_failed = 0;  // one-based, zero disables
+  double uwb_fail_at = 0.0;
+  std::array<double, 6> moving_roof{};  // initial north/east, north/east velocity, length, width
+  bool reject_moving = false;
+  bool gnss_specular = false;
   bool scene_vision = false;
   double light = 1.0;
   bool rotor_model = true;        // multirotors: six-degree-of-freedom rotors, mixer and inner loops (rotor.hpp)
@@ -179,6 +186,7 @@ struct Scenario {
 
   // Sensor outages and attacks
   std::vector<Window> gps_outages;
+  double gps_blend_s = 0.0;  // decay time for a returning GPS correction in the controller only
   std::vector<Window> vo_outages;
   std::vector<Window> link_losses;
   std::vector<Window> gps_glitches;  // GPS reports a position offset north by gps_glitch_offset
@@ -275,7 +283,7 @@ struct Scenario {
   std::vector<Zone> air_defenses;
   bool ew_routing = true;          // transit legs avoid known GPS jammers when the detour is worth it
   double jam_cost = 3.0;           // extra cost per metre inside a known jammer, in metres
-  bool nav_aware_routing = false;  // treat planner-known featureless zones as costly, with GPS too: it may be lost over one
+  int nav_aware_routing = 0;  // 1 penalizes featureless ground, 2 compares the detour with the shorter route
   struct WindChange {
     double t, speed, from_deg;
   };

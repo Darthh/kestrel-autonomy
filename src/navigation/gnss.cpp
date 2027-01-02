@@ -246,7 +246,8 @@ double araimHpl(const std::vector<Satellite>& sats, double sigma, double p_sat, 
   return hpl;
 }
 
-double specularReflectionDelay(const Buildings& buildings, const Vec3& rx, const Vec3& los, double max_range) {
+double specularReflectionDelay(const Buildings& buildings, const Vec3& rx, const Vec3& los, double max_range,
+                               const std::function<bool(const Vec3&, const Vec3&, double)>& clear) {
   const double nan = std::numeric_limits<double>::quiet_NaN();
   double best_excess = std::numeric_limits<double>::infinity();
   const Vec2 u = los.head<2>();
@@ -284,6 +285,7 @@ double specularReflectionDelay(const Buildings& buildings, const Vec3& rx, const
       if (leg_len > 1e-2 && std::isfinite(buildings.raycast(rx, leg / leg_len, leg_len - 1e-2))) continue;
       // Verify the skyward reflected leg from hit along +los clears all buildings.
       if (std::isfinite(buildings.raycast(hit + 1e-2 * los, los, max_range))) continue;
+      if (clear && (!clear(rx, leg / leg_len, leg_len - 1e-2) || !clear(hit + 1e-2 * los, los, 2000.0))) continue;
       const double excess = leg_len - leg.dot(los);
       if (excess >= 0.0 && excess < best_excess) best_excess = excess;
     }

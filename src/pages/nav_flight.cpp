@@ -54,6 +54,7 @@ bool NavFlight::on(const std::string& name) const {
   const Scenario& s = sim_.scenario();
   const double t = sim_.time();
   if (name == "gps") return !inAny(s.gps_outages, t);
+  if (name == "uwb") return !s.uwb_anchors.empty();
   if (name == "vo") return !inAny(s.vo_outages, t);
   if (name == "flow") return s.optical_flow;
   if (name == "terrain") return s.terrain_nav;
@@ -106,7 +107,8 @@ std::string NavFlight::state(std::size_t line) const {
   const auto aid = [&](const std::string& name, double last, const std::string& why) {
     return ",\"" + name + "\":{\"on\":" + (on(name) ? "true" : "false") + ",\"used\":" + (last >= 0.0 && t - last < kFresh ? "true" : "false") + ",\"why\":" + jsonString(why) + "}";
   };
-  o += aid("gps", a.gps && a.gps_used ? t : -1.0, "");
+  o += aid("gps", a.gps_used ? a.aids.gps : -1.0, a.gps && !a.gps_used ? "awaiting accepted fix" : "");
+  if (!sim_.scenario().uwb_anchors.empty()) o += aid("uwb", a.aids.uwb, "");
   o += aid("vo", a.aids.vo, "");
   o += aid("flow", a.aids.flow, "");
   o += aid("terrain", a.aids.terrain, t - a.aids.terrain_tried < kFresh ? "searching" : "");

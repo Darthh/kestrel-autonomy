@@ -30,6 +30,19 @@ std::string SafetyMonitor::violation(const Vec3& accel, const NavState& nav, dou
   const auto building_excess = [&](const Vec3& q) {
     return limits_.buildings ? building_reach - limits_.buildings->clearance(q, building_reach) : 0.0;
   };
+  // Mostly nothing is anywhere near, and then the path need not be flown. It stays within `reach`, rounded up: on through the
+  // commitment, then to a stop or right across the circle. `drop` is the same up and down.
+  const double fastest = nav.v.head<2>().norm() + accel.head<2>().norm() * kCommit;
+  const double stop = sq(fastest) / (2.0 * limits_.brake_accel);
+  const double circle = 2.2 * std::max(sq(fastest) / limits_.wing_lateral, 2.0 * kStep * fastest) + limits_.wing_lateral;
+  const double reach = 1.0 + fastest * (kCommit + 4.0 * kStep) + (turn == 0 ? stop : circle);
+  const double drop = 1.2 * (std::abs(nav.v.z()) + std::abs(accel.z()) * kCommit);
+  const double room = building_reach + std::hypot(reach, drop);
+  const auto zone_far = [&](const Zone& z) { return z.depth(nav.p.head<2>(), three_sigma + limits_.zone_margin) + reach < 0.0; };  // active yet or not
+  if (std::isfinite(room) && fence_excess(nav.p) + reach < 0.0 && (near_ground || height_agl - drop > limits_.min_agl) &&
+      std::all_of(limits_.zones.begin(), limits_.zones.end(), zone_far) &&
+      (!limits_.buildings || limits_.buildings->clearance(nav.p, room) >= room))
+    return "";
   // Already past a limit: allow anything that does not go deeper, so the vehicle can leave or land.
   constexpr double kTol = 1e-6;
   const double fence_allowed = std::max(0.0, fence_excess(nav.p)) + kTol;

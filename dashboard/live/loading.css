@@ -1,0 +1,25 @@
+/* The loading screen of every simulator (loading.ts). The Wing K stands still, and a bar under it fills as the files arrive.
+   --place is a small photo of the map that is about to open. */
+.loading{position:fixed;inset:0;z-index:90;display:grid;place-content:center;justify-items:center;gap:0;padding:24px;overflow:hidden;background:#050506;color:#eaeaea;text-align:center;transition:opacity .45s ease}
+.loading[hidden]{display:none!important}
+.loading.gone{opacity:0;pointer-events:none}
+.loading::before{content:"";position:absolute;inset:0;background:var(--place,none) center/cover;opacity:.8;filter:saturate(.85) blur(1.5px);animation:loading-near 16s cubic-bezier(.2,.7,.3,1) both}
+.loading::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 46% 52%,#050506e0 30%,#05050680 75%,#05050699)}
+.loading>*{z-index:1;margin:0}
+.loading-mark{display:block;width:96px;aspect-ratio:100/89.2;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 89.2' fill='%23f3f2eb'%3E%3Cpath d='M0 6.2H22.6V48.6H37.55L75 89.2H47.72L22.6 61.75V89.2H0ZM100 0C85 4.2 67.1 9.55 54 13.66C41.2 17.67 35.5 20.37 30.94 24.79C28.3 27.34 27.5 29.1 27.5 31.49V41.72H42.15Z'/%3E%3C/svg%3E") center/contain no-repeat}
+.loading progress{appearance:none;width:min(300px,70vw);height:3px;margin-top:30px;border:0;background:#ffffff2b}
+.loading progress::-webkit-progress-bar{background:#ffffff2b}
+.loading progress::-webkit-progress-value{background:var(--accent,#ff6a3d);transition:inline-size .5s ease-out}
+.loading progress::-moz-progress-bar{background:var(--accent,#ff6a3d)}
+.loading strong{margin-top:26px;min-height:1.1em;font:600 clamp(28px,4.4vw,46px)/1.1 var(--sans);letter-spacing:-.03em}
+.loading p{max-width:44ch;font:400 15px/1.5 var(--sans);text-wrap:balance}
+.loading .doing{margin-top:14px;font:500 13px/1.5 var(--mono)}
+.loading .fact{min-height:4.5em;margin-top:34px;color:#c9c9cd;transition:opacity .3s}
+.loading .fact.turning{opacity:0}
+.loading button{position:absolute;left:50%;bottom:clamp(20px,11vh,110px);translate:-50%;min-height:42px;padding:0 18px;border:1px solid #ffffff38;border-radius:0;background:#0b0b0c;color:#fff;font:500 13px var(--mono);cursor:pointer}
+.loading button:hover{border-color:var(--accent,#ff6a3d);color:var(--accent,#ff6a3d)}
+.loading button:focus-visible{outline:2px solid #ff9974;outline-offset:3px}
+.loading.failed :is(progress,.fact){display:none}
+@keyframes loading-near{from{transform:scale(1.14)}}
+@media(max-height:420px){.loading-mark{width:60px}.loading :is(progress,strong){margin-top:14px}.loading .fact{margin-top:12px}}
+@media(prefers-reduced-motion:reduce){.loading,.loading::before,.loading .fact{animation:none;transition:none}}

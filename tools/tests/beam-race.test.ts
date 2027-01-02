@@ -59,6 +59,13 @@ test("only a better run of the same aircraft replaces the best one, and times ou
   assert.deepEqual(best(line, "mavic3"), { time: 20, path: [[1, 2, 3, 0, 0, 0]] });
   keep(line, "mavic3", { time: 19, path: [[4, 5, 6, 0, 0, 0]] });
   assert.equal(best(line, "mavic3")!.time, 19);
+  // A run from before Florida Sim's middle moved 16 km west still goes through the rings, and a new one stays as it is.
+  const course = COURSES.florida[0],
+    [x, y, z] = course.rings[0];
+  for (const [aircraft, old] of [["fpv", 16000], ["tb2", 0]] as const) {
+    keep(course, aircraft, { time: 9, path: [[x - old, y, z, 0, 0, 0], [x - old + 50, y, z, 0, 0, 0]] });
+    assert.deepEqual(best(course, aircraft)!.path.map((at) => at[0]), [x, x + 50]);
+  }
   // The station keeps its plans in the same place, so races may not fill it.
   const long = Array.from({ length: 20000 }, () => [12345.67, -12345.67, 123.45, 12.345, 0.123, -0.123]);
   for (const id of ["tb2", "mq9", "fpv"]) keep(line, id, { time: 30, path: long });

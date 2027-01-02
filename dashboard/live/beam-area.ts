@@ -16,6 +16,8 @@ const FINE = 10;
 export interface AreaMeta {
   /** Latitude and longitude of its middle. */
   base: [number, number];
+  /** The meridian that its map projection follows: its middle's unless told. */
+  meridian?: number;
   /** Metres east to west and north to south. */
   size: [number, number];
   /** How far north of the middle of the whole map its middle lies, metres. */
@@ -24,6 +26,8 @@ export interface AreaMeta {
   maxM: number;
   /** Metres between the points of the coarse ground, which is always there: 50 unless told. */
   step?: number;
+  /** Tiles on each side of a detail file: 1 unless told. */
+  together?: number;
   /** A digit for each tile, row by row from the north-west: 0 open sea, 1 without the sharpest photo, 2 with it, 3 with nothing but
    *  its share in the photo of 4 km. */
   kinds: string[];
@@ -141,12 +145,12 @@ export class Area {
     [this.cols, this.rows] = meta.size.map((v) => v / TILE);
     this.step = meta.step ?? 50;
     if (coarse.length !== (meta.size[0] / this.step + 1) * (meta.size[1] / this.step + 1)) throw new Error("Incomplete terrain data");
-    this.corner = transverse(...meta.base, meta.base[1]);
+    this.corner = transverse(...meta.base, meta.meridian ?? meta.base[1]);
   }
 
   /** Metres east and north of the middle for a latitude and longitude, inside the area or not. */
   place(lat: number, lon: number): [x: number, y: number] {
-    const [x, y] = transverse(lat, lon, this.meta.base[1]);
+    const [x, y] = transverse(lat, lon, this.meta.meridian ?? this.meta.base[1]);
     return [x - this.corner[0], y - this.corner[1]];
   }
   /** The latitude and longitude of a point, place() the other way round: each step leaves a hundredth of the error. */
@@ -167,6 +171,15 @@ export class Area {
   middle(tile: number): [x: number, y: number] {
     return [((tile % this.cols) + 0.5) * TILE - this.meta.size[0] / 2, this.meta.size[1] / 2 - (Math.floor(tile / this.cols) + 0.5) * TILE];
   }
+  /** The tiles whose middles lie within so many metres of a point, east to west and north to south, row by row. */
+  round(x: number, y: number, metres: number) {
+    const [west, north] = [x + this.meta.size[0] / 2 - TILE / 2, this.meta.size[1] / 2 - TILE / 2 - y],
+      tiles: number[] = [];
+    const [left, right] = [Math.max(0, Math.ceil((west - metres) / TILE)), Math.min(this.cols - 1, Math.floor((west + metres) / TILE))];
+    for (let row = Math.max(0, Math.ceil((north - metres) / TILE)); row <= Math.min(this.rows - 1, Math.floor((north + metres) / TILE)); row++)
+      for (let col = left; col <= right; col++) tiles.push(this.tile(col, row));
+    return tiles;
+  }
   kind = (tile: number) => Number(this.meta.kinds[Math.floor(tile / this.cols)][tile % this.cols]);
   /** Whether a tile has files of its own. */
   built = (tile: number) => [1, 2].includes(this.kind(tile));
@@ -184,7 +197,16 @@ export class Area {
   }
   /** A tile's roads and what stands about on it. */
   async detail(tile: number) {
-    const data = await (await get(this.file("detail", tile % this.cols, Math.floor(tile / this.cols)))).arrayBuffer();
+    const n = this.meta.together ?? 1,
+      [col, row] = [tile % this.cols, Math.floor(tile / this.cols)];
+    let data = await (await get(this.file("detail", Math.floor(col / n), Math.floor(row / n)))).arrayBuffer();
+    if (n > 1) {
+      // First the size of each of its tiles, and then the tiles.
+      const sizes = new Uint32Array(data, 0, n * n),
+        k = (row % n) * n + (col % n),
+        from = sizes.subarray(0, k).reduce((sum, size) => sum + size, sizes.byteLength);
+      data = data.slice(from, from + sizes[k]);
+    }
     return readDetail(data, ...this.middle(tile));
   }
   /** Forget a tile's own ground. */

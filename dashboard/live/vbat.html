@@ -9,11 +9,20 @@
     <link rel="canonical" href="https://kestrel-autonomy.com/live/vbat" />
     <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
     <link rel="stylesheet" href="identity.css" />
+    <link rel="stylesheet" href="loading.css" />
     <link rel="stylesheet" href="vbat.css" />
     <link rel="stylesheet" href="kestrel.css" />
     <script type="module" src="../gate.js"></script>
   </head>
   <body>
+    <div id="loading" class="loading" style="--place:linear-gradient(#05080c,#1c2b38 49%,#0b141b 50%,#030405)">
+      <i class="loading-mark" aria-hidden="true"></i>
+      <progress max="1" value="0" aria-label="Loading"></progress>
+      <strong>V-BAT Sim</strong>
+      <p class="doing" role="status">Loading the flight deck</p>
+      <p class="fact"></p>
+      <button type="button" hidden></button>
+    </div>
     <main>
       <canvas id="scene" aria-hidden="true"></canvas>
       <canvas id="overlay" tabindex="0" role="application" aria-label="View from the drone. Drag to look around, scroll to zoom."></canvas>
@@ -95,7 +104,7 @@
         <p>Send one escort to search after launch. Check each contact before alerting Stone. Fishermen work here too.</p>
         <button type="button" id="launch" class="go">Launch the V-BAT</button>
       </section>
-      <p id="status" role="status">Loading the flight deck</p>
+      <p id="status" role="status" hidden></p>
       <dialog id="debrief" aria-labelledby="verdict">
         <h2 id="verdict"></h2>
         <table><tbody id="points"></tbody></table>

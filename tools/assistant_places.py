@@ -15,13 +15,13 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "dashboard/live/assets/places.json"
 # South, west, north, east of KestrelBeam's San Diego County and of Florida Sim.
-BOXES = [(32.60, -117.57, 33.38, -116.96), (22.93, -82.60, 25.62, -80.13)]
+BOXES = [(32.60, -117.57, 33.38, -116.96), (22.75, -82.93, 25.80, -80.10)]
 # Names as the maps have them, for the airfields with a paved runway long enough for a drone or a jet.
 AIRFIELDS = {
     "KSAN": "San Diego Airport", "KNZY": "Naval Air Station North Island", "KMYF": "Montgomery-Gibbs Airport", "KNKX": "Marine Corps Air Station Miramar",
     "KSEE": "Gillespie Field", "KCRQ": "McClellan-Palomar Airport", "KNFG": "Camp Pendleton (Munn Field)", "KOKB": "Oceanside Airport", "L18": "Fallbrook Airpark",
-    "KHST": "Homestead Air Reserve Base", "KX51": "Homestead General Aviation Airport", "07FA": "Ocean Reef Club Airport", "KMTH": "Marathon Airport",
-    "KNQX": "Naval Air Station Key West (Boca Chica)", "KEYW": "Key West International Airport", "MUHA": "José Martí International Airport",
+    "KTMB": "Miami Executive Airport", "KHST": "Homestead Air Reserve Base", "KX51": "Homestead General Aviation Airport", "07FA": "Ocean Reef Club Airport", "KMTH": "Marathon Airport",
+    "KNQX": "Naval Air Station Key West (Boca Chica)", "KEYW": "Key West International Airport", "MUHA": "José Martí International Airport", "MUSA": "San Antonio de los Baños Airfield",
     "MULB": "Ciudad Libertad Airport", "MUKW": "Kawama Airport", "MUVR": "Varadero Airport",
 }  # fmt: skip
 STEP = 150  # m between the points of a beach
