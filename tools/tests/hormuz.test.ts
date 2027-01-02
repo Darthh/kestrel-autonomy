@@ -28,7 +28,7 @@ test("the map reaches from Bandar Abbas to Dubai, some 240 km, and from Siri Isl
 });
 
 test("every file that the page may ask for is there, and no others", () => {
-  const wanted = new Set(["site.json", "height.bin", "water.png", "whole.webp", "whole-small.webp", "city.bin", "landmarks.bin", "borders.json"].map((name) => area.path + name));
+  const wanted = new Set(["site.json", "height.bin", "water.png", "whole.webp", "whole-small.webp", "city.bin", "landmarks.bin", "borders.json", "fleet.bin"].map((name) => area.path + name));
   for (let row = 0; row < area.rows; row++)
     for (let col = 0; col < area.cols; col++) {
       const kind = area.kind(area.tile(col, row));
@@ -65,7 +65,7 @@ test("Dubai has its landmarks, at their heights", () => {
     assert.ok(found.length, name);
     return found;
   };
-  for (const name of ["Burj Khalifa", "Burj Al Arab", "Dubai Frame", "Museum of the Future", "Ain Dubai", "Atlantis, The Palm", "Cayan Tower", "Concourse A", "Airliners", "Port cranes", "Dhows on the Creek", "Mosques", "Portuguese Castle", "tanker"]) top(name);
+  for (const name of ["Burj Khalifa", "Burj Al Arab", "Dubai Frame", "Museum of the Future", "Ain Dubai", "Atlantis, The Palm", "Cayan Tower", "Concourse A", "Airliners", "Port cranes", "Dhows on the Creek", "Mosques", "Portuguese Castle", "Atlantis The Royal", "Address Downtown", "The Opus", "Wind towers of Madinat Jumeirah", "Metro station", "Central Souq", "Tower at", "bulk"]) top(name);
   // The middle of its upper half lies halfway between 405 m and the tip at 828 m.
   const [upper] = top("Burj Khalifa upper");
   assert.ok(Math.abs(upper.entry.middle[2] - (405 + 828) / 2) < 12, `${upper.entry.middle}`);
