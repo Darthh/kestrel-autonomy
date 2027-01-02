@@ -109,7 +109,12 @@ There is no lidar here. Pitched roofs are given to a share of the houses, trees 
 
 ## Bundles
 
-The repository has a file for each tile. On the site, the tiles of Florida Sim and Hormuz Sim come in bundles of 2 × 2 to 4 × 4, which [`bundles.py`](../../../../tools/kestrel_tools/bundles.py) makes when the site is built, as Cloudflare's free plan takes 20,000 files. `bundles` in the site's `site.json` says how many tiles each holds.
+The repository has a file for each tile, 31,000 in all. Cloudflare's free plan takes 20,000, so [`bundles.py`](../../../../tools/kestrel_tools/bundles.py) packs them into 10,700 when the site is built:
+
+- **`tile-RRCC.bin`** holds a tile's `block` and `far`, which are always wanted together, so that this costs no one a byte. For Florida Sim and Hormuz Sim it holds those of 2 × 2 tiles.
+- **`detail`** comes in 2 × 2, and for the two large maps so do `photo` and `mid` (4 × 4 for Hormuz Sim's `mid`).
+
+More neighbours in one file would make fewer files, but the page would load more than is in sight: with 2 × 2 of San Diego's tiles the first view takes a third more. `bundles` in the site's `site.json` says how many tiles each holds.
 
 ## Licences
 

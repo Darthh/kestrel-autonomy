@@ -11,7 +11,8 @@ importScripts("./kestrel_live.js");
     if (!response.ok) throw new Error(`Could not load ${path.split("/").pop()} (${response.status})`);
     return response;
   };
-  const bitmap = async (path: string) => createImageBitmap(await (await file(path)).blob());
+  const bitmap = async (path: string) => createImageBitmap(await (await file(path)).blob()),
+    tile = async (...which: Parameters<import("./beam-area.ts").Area["picture"]>) => createImageBitmap(await area.picture(...which));
 
   let model: Model, area: import("./beam-area.ts").Area, nav: import("./nav-model.ts").NavEngine;
   let sure = 1;
@@ -52,7 +53,7 @@ importScripts("./kestrel_live.js");
       photos = [];
     for (let top = 0; top < high; top += side) for (let left = 0; left < wide; left += side) photos.push([left, top]);
     const metres = 4000 / side,
-      images = Promise.all(photos.map(([left, top]) => bitmap(area.file("mid", (left * metres + GROUND.west + width / 2) / 4000, (top * metres + height / 2 - GROUND.north) / 4000))));
+      images = Promise.all(photos.map(([left, top]) => tile("mid", (left * metres + GROUND.west + width / 2) / 4000, (top * metres + height / 2 - GROUND.north) / 4000)));
     const sea = await bitmap(`assets/beam/${AREA}/water.png`);
     for (const [i, image] of (await images).entries()) {
       ctx.drawImage(image, 0, 0, side, side);
@@ -121,10 +122,10 @@ importScripts("./kestrel_live.js");
   /** The sharpest photo of a tile, or null over the sea. The last few are kept. */
   function photo(col: number, row: number) {
     const kind = area.kind(area.tile(col, row)),
-      path = area.file(kind === 2 ? "photo" : "far", col, row);
-    if (!tiles.has(path)) tiles.set(path, kind ? bitmap(path).catch(() => null) : Promise.resolve(null));
+      key = `${col} ${row}`;
+    if (!tiles.has(key)) tiles.set(key, kind ? tile(kind === 2 ? "photo" : "far", col, row).catch(() => null) : Promise.resolve(null));
     if (tiles.size > 8) tiles.delete(tiles.keys().next().value!);
-    return tiles.get(path)!;
+    return tiles.get(key)!;
   }
   /** The downward camera's picture, north up: `wide` metres across round a place, with corners that motion can be read from and aircraft. */
   async function look(x: number, y: number, wide: number) {
