@@ -27,10 +27,10 @@ export const COURSES: Record<string, Course[]> = {
     ] },
   ],
   hormuz: [
-    // Through the Dubai Frame, along the beaches to Burj Al Arab, over the Palm and round Atlantis to Ain Dubai.
+    // Through the Dubai Frame, along the beaches to Burj Al Arab, and over the Palm to Atlantis.
     { id: "dubai-1", name: "Dubai Coast", radius: 26, rings: [
       [-64114, -87030, 78], [-64447, -87866, 72], [-65400, -87900, 110], [-69700, -88700, 60], [-72700, -92700, 45], [-75000, -96000, 45], [-76620, -97460, 90], [-77600, -99500, 60], [-81000, -100900, 130],
-      [-82790, -98850, 160], [-84700, -101600, 70], [-83020, -104640, 130],
+      [-82790, -98850, 160],
     ] },
     // Along Khor ash Sham between the cliffs of Musandam.
     { id: "fjords-1", name: "Musandam Fjords", radius: 30, rings: [

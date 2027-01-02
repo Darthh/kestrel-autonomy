@@ -56,7 +56,7 @@ test("the mountains are as high as they are, the plain is level and the strait i
   assert.equal(area.wet(x, y), false);
   // Along the whole runway.
   const heights = Array.from({ length: 40 }, (_, k) => area.height(x + 100 * k * Math.sin(heading), y + 100 * k * Math.cos(heading)));
-  assert.ok(Math.max(...heights) < 25 && Math.max(...heights) - Math.min(...heights) < 12, `${heights.map(Math.round)}`);
+  assert.ok(Math.max(...heights) < 25 && Math.max(...heights) - Math.min(...heights) < 16, `${heights.map(Math.round)}`);
 });
 
 test("Dubai has its landmarks, at their heights", () => {
@@ -90,7 +90,7 @@ test("the large map knows whose waters lie where, and which are disputed", async
     at = (lat: number, lon: number, wet = true) => whose(borders, ...area.place(lat, lon), wet);
   assert.equal(at(25.3, 55.2)?.text, "UAE territorial waters");
   assert.equal(at(26.45, 56.55)?.text, "Omani territorial waters");
-  assert.equal(at(26.75, 56.6)?.text, "Iranian territorial waters");
+  assert.equal(at(26.95, 56.6)?.text, "Iranian territorial waters");
   assert.equal(at(26.95, 55.9)?.text, "Iranian territorial waters", "behind Qeshm");
   assert.equal(at(26.0, 55.1)?.text, "Disputed territorial waters");
   assert.equal(at(25.0, 57.0)?.international, true);

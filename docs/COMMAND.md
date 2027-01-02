@@ -276,7 +276,7 @@ Open [Hormuz Sim](https://kestrel-autonomy.com/live/#hormuz-sim) to the right of
 | Iran | Bandar Abbas with Shahid Rajaee Port and the refinery, Qeshm, Hormuz, Larak and Hengam, Minab, and the coast to Bandar Lengeh and Sirik |
 | The strait | The shipping lanes with tankers, container ships and gas carriers, ships at anchor off Fujairah, and the islands of Abu Musa, the Tunbs and Siri |
 
-There are two races: **Dubai Coast**, through the Dubai Frame and along the beaches to Ain Dubai, and **Musandam Fjords**, 18 km between cliffs.
+There are two races: **Dubai Coast**, 26 km through the Dubai Frame, along the beaches and over the Palm to Atlantis, and **Musandam Fjords**, 18 km between cliffs.
 
 **Borders.** The large map (**M**) shows the waters of the Emirates, Oman and Iran to 12 nautical miles and the agreed lines between them. The waters round Abu Musa and the Tunbs, which Iran holds and the Emirates claim, are marked as disputed.
 

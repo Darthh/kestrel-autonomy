@@ -103,7 +103,7 @@ There is no lidar here. Pitched roofs are given to a share of the houses, trees 
 
 **Steep ground throws no shadow** here, as the cells of the ground would show in it. Its slopes are lit by the way they face.
 
-`python tools/build_hormuz.py CACHE_FOLDER` rebuilds it: about 3 GB of downloads, 130 GB of rasters that can go afterwards, and under an hour.
+`python tools/build_hormuz.py CACHE_FOLDER` rebuilds it: about 6 GB of downloads, 120 GB of rasters that can go afterwards, and about 40 minutes.
 
 ## Bundles
 

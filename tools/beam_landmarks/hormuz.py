@@ -197,7 +197,7 @@ def royal(city, x, y):
                     with m.detail(1):
                         m.box(x0 - 1.4, x1 + 1.4, y0 - 1.4, y1 + 1.4, h - 0.25, h, "pale")
                 z = z1
-            m.flat(rect(u - 12, u + 12, -7, 7), high + 0.4, "pool")
+            m.flat(rect(u - 12, u + 12, -7, 7), high - 1.1, "pool")
         m.box(-long / 13, long / 13, -11, 11, 92, 104, "royalwall", "deckway", "pale")
         m.box(-long / 15, long / 15, -4, 4, 104, 104.3, "pool")
         m.solid(rect(-long / 13, long / 13, -11, 11), 92, 105)

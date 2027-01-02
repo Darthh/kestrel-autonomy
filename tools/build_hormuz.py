@@ -1,6 +1,6 @@
 """Build Hormuz Sim, the KestrelBeam map of the Strait of Hormuz: 304 x 304 km, from the mountains behind Bandar Abbas to the desert south of Dubai.
 
-Run python tools/build_hormuz.py DIRECTORY [STAGE ...] to cache the source data in DIRECTORY: about 4 GB. It is build_florida.py, aimed at another
+Run python tools/build_hormuz.py DIRECTORY [STAGE ...] to cache the source data in DIRECTORY: about 6 GB. It is build_florida.py, aimed at another
 map. All of this one is built as Cuba is there: no free photo is sharper than the satellite's 10 m a pixel, so the mapped roads and roofs are
 painted over it.
 """

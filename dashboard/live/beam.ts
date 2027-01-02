@@ -67,7 +67,7 @@ const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
     "Khasab": { target: [30885, 18539, 20], yaw: 2.4, pitch: 0.3, distance: 4200 },
     "Musandam Fjords": { target: [45968, 21132, 60], yaw: 0.4, pitch: 0.34, distance: 9000 },
     "Fujairah": { target: [42337, -96500, 15], yaw: 0.1, pitch: 0.3, distance: 4200 },
-    "Shipping Lanes": { target: [55650, 54700, 10], yaw: 2.5, pitch: 0.17, distance: 2300 },
+    "Shipping Lanes": { target: [55515, 55073, 20], yaw: 2.55, pitch: 0.2, distance: 900 },
     "Hormuz Island": { target: [51581, 116500, 40], yaw: 0.1, pitch: 0.4, distance: 5200 },
     "Bandar Abbas": { target: [33197, 127000, 20], yaw: 0.0, pitch: 0.3, distance: 3600 },
   } },
