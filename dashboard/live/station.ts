@@ -59,7 +59,7 @@ import { reportView, workload, briefDebrief } from "./reports.ts";
 import { rescueTracks } from "./rescue-world.ts";
 import { worldPanel } from "./rescue-view.ts";
 import { annunciation, statusBar } from "./hud.ts";
-import { hoverMenu, pressWatch, refill, slidingUnderline, springPicker } from "./motion.ts";
+import { fetchSeen, hoverMenu, pressWatch, refill, slidingUnderline, springPicker } from "./motion.ts";
 import { assist } from "./station-kestrel.ts";
 import { departures, objectivePlan, objectives, orderedDraft, readOrder } from "./commander.ts";
 import { decisionCenter } from "./decision-center.ts";
@@ -842,7 +842,9 @@ function modelReady(id: string) {
   if ($("plannedModel") && draft?.profile === id) previewModel($<HTMLCanvasElement>("plannedModel"), id);
   if ($<HTMLButtonElement | null>("plane")?.value === id) ($<HTMLButtonElement>("plane").onchange as () => void)();
 }
-// Fetch only the models a plan flies; the hangar fetches each of the others when it is chosen.
+/** How much larger than its gallery picture a model stands in the hangar. */
+const STAND_IN = 3;
+// Fetch only the models a plan flies; the hangar fetches those whose cards can be seen.
 const loadPlanModels = (p: Plan) => loadModels(modelReady, planModels(p)).catch((e: Error) => console.warn(e.message));
 function hangarPicker(id: string, label: string, items: Record<string, string>, selected: string) {
   const rows = Object.entries(items).map(([value, text]) =>
@@ -958,7 +960,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
         '<div id="emptyHangar" hidden><h3 id="emptyGroup"></h3>' +
         '<p role="status">This group is empty. Choose a model in All and use the Group menu to add it here.</p>' +
         '<button id="browseModels" class="outline">Browse all models</button></div>' +
-        '<div class="hangar-stage"><canvas id="modelViewer" width="1120" height="660" aria-label="Interactive Blender aircraft" tabindex="0"></canvas><i class="loading-mark" id="modelWait" role="img" aria-label="Loading the model" hidden></i>' +
+        '<div class="hangar-stage"><canvas id="modelViewer" width="1120" height="660" aria-label="Interactive Blender aircraft" tabindex="0"></canvas>' +
         '<div class="spread"><small>Drag or use arrow keys to orbit</small><label><input id="spinRotor" type="checkbox"> Animate propellers</label>' +
         '<label class="model-group" title="Saved in this browser">Group<select id="modelGroup">' +
         '<option value="">Ungrouped</option><option value="single">Single-use</option><option value="reusable">Reusable</option>' +
@@ -991,6 +993,8 @@ const actions: Record<string, (initial?: string) => unknown> = {
         (plane.onchange as () => void)();
       };
     });
+    fetchSeen(document.querySelectorAll<HTMLElement>("#modelShelf button"), (b) => b.dataset.model!);
+    const pictureOf = (id: string) => document.querySelector<HTMLImageElement>(`#modelShelf [data-model="${id}"] img`)!;
     const catalog = setupHangarCatalog(plane);
     // setAngle("studio") sets the angles when the first model shows.
     let yaw: number,
@@ -1002,17 +1006,17 @@ const actions: Record<string, (initial?: string) => unknown> = {
       cancelAnimationFrame(animation);
       if (!canvas.isConnected || !modal.open || plane.disabled) return;
       const ready = previewModel(canvas, plane.value, yaw, pitch, spin.checked ? performance.now() / 1000 : 0);
-      $("modelWait").hidden = ready || !modelLoading(plane.value);
-      if (!ready) {
-        const ctx = canvas.getContext("2d")!;
+      const ctx = canvas.getContext("2d")!;
+      if (!ready && modelLoading(plane.value)) {
+        // Its gallery picture, from the same side, stands in for the model.
+        const { width: w, height: h } = canvas,
+          picture = pictureOf(plane.value);
+        if (picture.naturalWidth) ctx.drawImage(picture, (w - STAND_IN * 384) / 2, (h - STAND_IN * 240) / 2, STAND_IN * 384, STAND_IN * 240);
+      } else if (!ready) {
         ctx.fillStyle = "#fff";
         ctx.font = "26px Barlow";
         ctx.textAlign = "center";
-        ctx.fillText(
-          modelLoading(plane.value) ? "" : "3D preview needs WebGL and the model file.",
-          canvas.width / 2,
-          canvas.height / 2
-        );
+        ctx.fillText("3D preview needs WebGL and the model file.", canvas.width / 2, canvas.height / 2);
       }
       if (spin.checked) animation = requestAnimationFrame(draw);
     };
@@ -1069,14 +1073,18 @@ const actions: Record<string, (initial?: string) => unknown> = {
         "<small>Simulation preset · Visual model</small>" + debutNote(entry.debut);
       // Drawn now if it is loaded, and by modelReady when it arrives.
       loadModels(modelReady, [id]).catch((e: Error) => console.warn(e.message));
+      const picture = pictureOf(id);
+      picture.loading = "eager";
+      picture.addEventListener("load", draw, { once: true });
       setAngle("studio");
     };
     catalog.apply("all");
   },
-  choosePlane: () => {
+  choosePlane: async () => {
     const id = $<HTMLButtonElement>("plane").value;
     if (!Object.hasOwn(aircraftNames, id)) return;
     modal.close();
+    await opening; // a link may open the hangar before the station has started
     if (tab !== "plan") changeTab("plan");
     if (draft) {
       edit(ownSurvey({ ...draft, profile: id, fleet: [] }), true);
@@ -1722,7 +1730,7 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("click", (e) => {
   const b = (e.target as Element).closest("button");
-  if (!b || (!rec && !b.dataset.go)) return;
+  if (!b || (!rec && !b.dataset.go && b.dataset.act !== "choosePlane")) return;
   const d = b.dataset;
   invoke(async () => {
     if (d.go) await switchWorkspace(d.go);
@@ -1972,13 +1980,14 @@ async function loadStation() {
     if (!window.KestrelLive || !presets) throw Error("Simulator files unavailable. Rebuild the live dashboard.");
     if (!engine) {
       models = (await fetch("aircraft.json").then((r) => r.json() as Promise<{ models: AircraftPreset[] }>)).models;
+      // The hangar needs neither the simulator nor the map.
+      const pick = params.get("hangar");
+      if (inStation() && Object.hasOwn(aircraftNames, pick!) && !location.hash) actions.models(pick!);
       engine = new Engine(await window.KestrelLive());
       requestAnimationFrame(tick);
     }
     if (!inStation()) return;
     await openLocation();
-    const hangarPick = params.get("hangar");
-    if (Object.hasOwn(aircraftNames, hangarPick!) && !location.hash) actions.models(hangarPick!);
   } catch (e) {
     $("station-error").textContent = (e as Error).message;
     $("station-error").hidden = false;

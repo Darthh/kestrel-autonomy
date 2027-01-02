@@ -43,7 +43,6 @@ export function name(title: string, place: string) {
 export function progress(share: number, text?: string) {
   if (text) doing.textContent = text;
   bar.value = Math.max(bar.value, Math.min(1, share));
-  box.style.setProperty("--done", `${100 * bar.value}%`);
 }
 /** Counts a number of jobs as they end, which take the bar from one share to another. */
 export function counter(jobs: number, from = 0, to = 1) {

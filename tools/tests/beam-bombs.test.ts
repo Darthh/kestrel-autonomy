@@ -2,7 +2,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decode } from "../../dashboard/live/airframes.ts";
 import { ARMED, ballistic, glide, load, reaches, slung } from "../../dashboard/live/beam-bombs.ts";
 import { GROW, MEND, MOST, RADIUS, Damage, insides, rubble, spans, touches } from "../../dashboard/live/beam-damage.ts";
 import type { Hit } from "../../dashboard/live/beam-damage.ts";
@@ -10,10 +9,11 @@ import { Blocks } from "../../dashboard/live/beam-model.ts";
 import type { City, Shell, Vec3 } from "../../dashboard/live/beam-model.ts";
 import { jets } from "../../dashboard/live/jets.ts";
 import { MEND as KEPT } from "../../worker/beam.ts";
+import { decode, pack } from "../glb.ts";
 
 const live = new URL("../../dashboard/live/", import.meta.url);
 const bytes = (path: string) => new Uint8Array(readFileSync(new URL(path, live))).buffer;
-globalThis.fetch = (async (path: string) => new Response(bytes(path))) as typeof fetch;
+globalThis.fetch = (async (path: string) => new Response(pack(decode(bytes(path.replace(".mesh", ".glb")))) as BodyInit)) as typeof fetch;
 const flat = () => 0;
 
 /** Fly a bomb until it is at its mark or in the ground. Gives back how far off it is, and the seconds it took. */

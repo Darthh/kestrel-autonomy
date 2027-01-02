@@ -33,7 +33,7 @@ export interface AircraftPreset {
 export type Vec3 = [number, number, number];
 /** Maps a model-space axis to view space. */
 export type Basis = (x: number, y: number, z: number) => Vec3;
-/** One draw batch of a decoded .glb: the static body, one rotor about its pivot, a hinged part (beam-surfaces.ts), the landing
+/** One draw batch of a model: the static body, one rotor about its pivot, a hinged part (beam-surfaces.ts), the landing
  *  gear, the bay doors that take its place once it is stowed, a screen of a cockpit, or the see-through canopy, which comes last. */
 export interface MeshPart {
   name: string;
@@ -46,6 +46,16 @@ export interface MeshPart {
   vertices: Float32Array<ArrayBuffer>;
   /** 32-bit where a batch has more vertices than 16 bits can count. */
   indices: Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer>;
+}
+/** How a .mesh file describes a part before its numbers. */
+export interface PackedPart extends Omit<MeshPart, "vertices" | "indices"> {
+  corners: number;
+  /** Of indices. */
+  count: number;
+  /** The box that its corners lie in. */
+  low: number[];
+  size: number[];
+  finishes: number[];
 }
 export interface PreviewFit {
   offset: Vec3;
@@ -287,102 +297,37 @@ const spans: Record<string, number> = {
   hornet: 3.52, harop: 3.45, fp1: 3.61, liutyi: 4.04, gerbera: 2.44, molniya: 2.06, ram2x: 1.87, fpv: 1.09,
 };
 const fragment = shaded({ wear });
-/** The parts of a glTF 2 document that decode() reads. */
-interface Gltf {
-  accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number; type: string }[];
-  bufferViews: { byteOffset?: number; byteStride?: number }[];
-  nodes: {
-    name: string;
-    mesh: number;
-    translation?: number[];
-    rotation?: number[];
-    scale?: number[];
-    matrix?: number[];
-    children?: number[];
-    extras?: { axis?: number[]; reach?: number };
-  }[];
-  meshes: { primitives: { attributes: { POSITION: number; NORMAL: number; COLOR_0?: number }; indices: number; material: number }[] }[];
-  materials: {
-    name?: string;
-    pbrMetallicRoughness: { baseColorFactor?: number[]; metallicFactor?: number; roughnessFactor?: number };
-    extras?: { patrolHeat?: number };
-    extensions?: { KHR_materials_clearcoat?: object };
-  }[];
-}
-type MeshArray = Uint16Array | Uint32Array | Float32Array;
-/** `glow` marks materials whose name starts with Glow as self-lit (finish 6.5) for the ship shader. */
-export function decode(buffer: ArrayBuffer, glow = false): MeshPart[] {
-  const h = new DataView(buffer);
-  if (h.getUint32(0, true) !== 0x46546c67 || h.getUint32(4, true) !== 2)
-    throw Error("Expected a glTF 2 binary.");
-  const length = h.getUint32(12, true),
-    data = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, length))) as Gltf;
-  function read(i: number) {
-    const a = data.accessors[i],
-      v = data.bufferViews[a.bufferView];
-    const Type = (
-      { 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array } as Partial<
-        Record<number, new (buffer: ArrayBuffer, byteOffset: number, length: number) => MeshArray>
-      >
-    )[a.componentType];
-    if (!Type || v.byteStride) throw Error("Unsupported mesh data layout.");
-    return new Type(
-      buffer,
-      28 + length + (v.byteOffset || 0) + (a.byteOffset || 0),
-      a.count * ({ SCALAR: 1, VEC4: 4 }[a.type] ?? 3)
-    );
-  }
-  const groups = new Map<string, Omit<MeshPart, "vertices" | "indices"> & { vertices: number[]; indices: number[] }>();
-  /** Blender's axis of a rotor, in the axes of glTF. */
-  const shafts: Record<string, number[]> = { X: [1, 0, 0], Y: [0, 0, -1], Z: [0, 1, 0] };
-  for (const node of data.nodes) {
-    const rotor = node.name.startsWith("Rotor_"),
-      hinge = /^Hinge_[a-z]+_[A-Z]+/.exec(node.name)?.[0],
-      name = rotor ? node.name : (hinge ?? /^Screen_[a-z0-9]+/.exec(node.name)?.[0] ?? /^(Gear|Stowed|Glass|Crew|Pylon)_/.exec(node.name)?.[1] ?? "Body");
-    if (node.rotation || node.scale || node.matrix || node.children || (!rotor && !hinge && node.translation))
-      throw Error("Bake static node transforms before export.");
-    if (!groups.has(name))
-      groups.set(name, {
-        name,
-        pivot: node.translation || [0, 0, 0],
-        axis: (rotor ? shafts[node.name.split("_")[1]] : node.extras?.axis) ?? [0, 1, 0],
-        reach: node.extras?.reach ?? 0,
-        vertices: [],
-        indices: [],
-      });
-    const batch = groups.get(name)!;
-    for (const prim of data.meshes[node.mesh].primitives) {
-      const pos = read(prim.attributes.POSITION),
-        normal = read(prim.attributes.NORMAL),
-        // The detailed models carry their contact shadows as 16-bit greys, four numbers a vertex.
-        shade = prim.attributes.COLOR_0 === undefined ? null : read(prim.attributes.COLOR_0);
-      if (shade && !(shade instanceof Uint16Array && shade.length === (pos.length / 3) * 4)) throw Error("Unsupported vertex colors.");
-      const { name, pbrMetallicRoughness: mat, extensions, extras } = data.materials[prim.material];
-      const shiny = (mat.metallicFactor ?? 1) > 0.9 ? 2 : extensions?.KHR_materials_clearcoat ? 1 : 0; // glTF leaves out a metalness of 1
-      const [r, g, b] = mat.baseColorFactor || [1, 1, 1],
-        offset = batch.vertices.length / 10;
-      for (let i = 0; i < pos.length; i += 3) {
-        const light = shade ? shade[(i / 3) * 4] / 65535 : 1;
-        batch.vertices.push(
-          pos[i],
-          pos[i + 1],
-          pos[i + 2],
-          normal[i],
-          normal[i + 1],
-          normal[i + 2],
-          r * light,
-          g * light,
-          b * light,
-          glow && (name?.startsWith("Glow") ?? false) ? 6.5 : extras?.patrolHeat ?? (Math.min(mat.roughnessFactor ?? 0.5, 0.99) + shiny)
-        );
-      }
-      for (const index of read(prim.indices)) batch.indices.push(index + offset);
-    }
-  }
-  return [...groups.values()].sort((a, b) => Number(a.name === "Glass") - Number(b.name === "Glass")).map((b) => {
-    const Index = b.vertices.length / 10 > 65535 ? Uint32Array : Uint16Array;
-    return { ...b, vertices: new Float32Array(b.vertices), indices: new Index(b.indices) };
+/** Reads what pack() of tools/glb.ts wrote: each column of numbers as the steps between them, lowest bytes first. */
+export function unpack(buffer: ArrayBuffer): MeshPart[] {
+  const bytes = new Uint8Array(buffer),
+    length = new DataView(buffer).getUint32(0, true),
+    parts = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length))) as PackedPart[];
+  let at = 4 + length;
+  const column = (count: number, wide: number) => {
+    const values = new Int32Array(count),
+      mask = 2 ** (8 * wide) - 1;
+    for (let b = 0; b < wide; b++) for (let i = 0; i < count; i++) values[i] |= bytes[at++] << (8 * b);
+    for (let i = 0, sum = 0; i < count; i++) values[i] = sum = (sum + ((values[i] >>> 1) ^ -(values[i] & 1))) & mask;
+    return values;
+  };
+  return parts.map(({ corners, count, low, size, finishes, ...part }) => {
+    const vertices = new Float32Array(10 * corners);
+    const fill = (slot: number, wide: number, value: (v: number) => number) => {
+      const values = column(corners, wide);
+      for (let i = 0; i < corners; i++) vertices[10 * i + slot] = value(values[i]);
+    };
+    for (let k = 0; k < 3; k++) fill(k, 2, (v) => low[k] + (v / 65535) * size[k]);
+    for (let k = 3; k < 6; k++) fill(k, 2, (v) => v / 1023 - 2);
+    for (let k = 6; k < 9; k++) fill(k, 2, (v) => (v / 4095) ** 2);
+    fill(9, 1, (v) => finishes[v]);
+    return { ...part, vertices, indices: new (corners > 65535 ? Uint32Array : Uint16Array)(column(count, 3)) };
   });
+}
+/** A model from assets/, such as "aircraft/mq9". `sorry` tells people that it did not load. */
+export async function fetchMesh(path: string, sorry: string) {
+  const response = await fetch(`assets/${path}.mesh`);
+  if (!response.ok) throw Error(sorry);
+  return unpack(await response.arrayBuffer());
 }
 
 function renderer(canvas: SourceCanvas) {
@@ -535,9 +480,7 @@ export async function loadModels(onchange: (id: string) => void, ids = Object.ke
       if (requests.has(id)) return;
       requests.set(id, "loading");
       try {
-        const r = await fetch("assets/aircraft/" + id + ".glb");
-        if (!r.ok) throw Error("Unavailable aircraft model " + id);
-        const parts = decode(await r.arrayBuffer());
+        const parts = await fetchMesh("aircraft/" + id, "Unavailable aircraft model " + id);
         gpu?.upload(id, more ? [...(await more(id, parts)), ...parts] : parts);
         requests.set(id, "ready");
       } catch (error) {

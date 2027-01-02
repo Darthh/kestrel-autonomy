@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import test from "node:test";
 import { ALERTS, BOX, CELL, DECK, FOOT, ESCORTS, Patrol, SHIP_BEAM, SHIP_LENGTH, apart, fleet } from "../../dashboard/live/vbat-model.ts";
-import { decode } from "../../dashboard/live/airframes.ts";
+import { decode } from "../glb.ts";
 import { SternTrail } from "../../dashboard/live/vbat-scene.ts";
 import { engine, needsEngine } from "./engine.ts";
 
@@ -100,7 +100,7 @@ test("the page has every element its script asks for, and its files are saved fo
   }
   for (const hull of [758, 750, 751]) {
     const name = `assets/ships/nsc_${hull}.glb`;
-    assert.ok(offline.includes(JSON.stringify(name)), name);
+    assert.ok(offline.includes(JSON.stringify(name.replace(".glb", ".mesh"))), name);
     assert.ok(statSync(new URL(name, live)).size > 1_000_000, name);
   }
 });
@@ -109,7 +109,7 @@ test("the three Blender vessels use metres, carry heat and fit the patrol deck",
   const offline = readFileSync(new URL("offline.ts", live), "utf8");
   for (const [name, feet] of [["cutter", 418], ["lri", 35], ["oth", 26]] as const) {
     const path = name === "cutter" ? "assets/ships/nsc_758.glb" : "assets/patrol/" + name + ".glb";
-    assert.ok(offline.includes(path));
+    assert.ok(offline.includes(path.replace(".glb", ".mesh")));
     const parts = decode(new Uint8Array(readFileSync(new URL(path, live))).buffer);
     assert.equal(parts.some((p) => p.name === "Crew"), name !== "cutter");
     const body = parts.find((p) => p.name === "Body")!;

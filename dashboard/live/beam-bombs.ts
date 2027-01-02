@@ -1,6 +1,6 @@
 // The GBU-39 glide bombs that some jets carry over Florida Sim: how they hang below the jet, fly to their mark and go off.
 // What they do to the map is in beam-damage.ts.
-import { decode } from "./airframes.ts";
+import { fetchMesh } from "./airframes.ts";
 import type { MeshPart } from "./airframes.ts";
 import { GROW, MEND, RADIUS, Damage, insides, rubble, touches } from "./beam-damage.ts";
 import type { Hit } from "./beam-damage.ts";
@@ -52,11 +52,7 @@ function places(id: string, unit: number): Vec3[] {
   const { at, pylon } = ARMED[id];
   return SLOTS.flatMap((slot) => at.map((rack): Vec3 => [rack[0] * unit + slot[0], rack[1] * unit + slot[1] - (pylon ? PYLON : 0), rack[2] * unit + slot[2]]));
 }
-const model = async (name: string) => {
-  const response = await fetch(`assets/aircraft/${name}.glb`);
-  if (!response.ok) throw new Error(`Could not load the bombs (${response.status})`);
-  return decode(await response.arrayBuffer());
-};
+const model = (name: string) => fetchMesh("aircraft/" + name, "Could not load the bombs");
 /** All that hangs below a jet as one part of its model, for the hangar. */
 export async function slung(id: string, parts: MeshPart[]): Promise<MeshPart[]> {
   if (!Object.hasOwn(ARMED, id)) return [];

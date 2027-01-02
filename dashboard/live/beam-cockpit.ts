@@ -18,6 +18,7 @@ import type { BeamScene, Shot } from "./beam-scene.ts";
 import { direction } from "./compass.ts";
 import { drawPFD } from "./hud.ts";
 import { check, deflection } from "./beam-surfaces.ts";
+import { fetchSeen } from "./motion.ts";
 import { jets, names, sound } from "./jets.ts";
 import { AGAIN, countdown } from "./touchdown.ts";
 
@@ -100,6 +101,7 @@ export class Cockpit {
     // Across the strait one is in a hurry, and no tank or battery is large enough for every aircraft.
     this.far = scene.area.name === "florida";
     $("haste").hidden = !this.far;
+    loadModels(() => {}, [this.pick], this.far ? slung : undefined).catch(() => {}); // the hangar opens with it, and asks again if it failed
     document.body.classList.toggle("hasty", this.far);
     for (const times of HASTE) {
       const button = document.createElement("button");
@@ -133,6 +135,7 @@ export class Cockpit {
       };
       list.append(button);
     }
+    fetchSeen(list.querySelectorAll("button"), (button) => button.dataset.id!);
     for (const button of $("kinds").querySelectorAll("button")) button.onclick = () => this.sort(button.dataset.kind!);
     dialog.addEventListener("submit", (e) => {
       if (e.submitter?.getAttribute("value") === "fly") void this.fly();

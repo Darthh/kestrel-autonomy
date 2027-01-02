@@ -200,3 +200,16 @@ export function springPicker(button: HTMLButtonElement): () => void {
     button.innerHTML = current?.innerHTML ?? "<span>No models</span>";
   };
 }
+/** Fetch each aircraft into the browser's cache once its button can be seen, so that it is there when someone picks it. */
+export function fetchSeen(buttons: Iterable<HTMLElement>, id: (button: HTMLElement) => string) {
+  if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+  const seen = new IntersectionObserver((entries) => {
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      seen.unobserve(target);
+      // One that fails is asked for again when it is picked.
+      fetch(`assets/aircraft/${id(target as HTMLElement)}.mesh`, { priority: "low" }).then((r) => r.arrayBuffer()).catch(() => {});
+    }
+  });
+  for (const button of buttons) seen.observe(button);
+}

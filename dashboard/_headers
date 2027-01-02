@@ -7,6 +7,10 @@
 # they change, and just after a deploy a new one can be a 404, which is kept as long.
 /live/assets/*
   Cache-Control: public, max-age=60
+# Someone who comes back sees a model at once, while the browser asks for a newer one.
+/live/assets/*.mesh
+  ! Cache-Control
+  Cache-Control: public, max-age=60, stale-while-revalidate=604800
 # Files for programs. Google lists each as a page it left out of its index unless told that it is not one.
 # Other search engines and AI crawlers may still use them.
 /*.md
@@ -44,7 +48,7 @@
   X-Frame-Options: DENY
 # Cloudflare compresses by content type and skips binary ones. As text these load in about half the bytes;
 # the pages read them with arrayBuffer(), which ignores the type.
-/*.glb
+/*.mesh
   Content-Type: text/plain
 /*.bin
   Content-Type: text/plain
