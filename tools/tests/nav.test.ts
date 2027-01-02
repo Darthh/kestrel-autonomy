@@ -15,8 +15,8 @@ const area = (() => {
   return new Area(AREA, JSON.parse(file(`assets/beam/${AREA}/site.json`).toString()), new Int16Array(heights.buffer.slice(heights.byteOffset, heights.byteOffset + heights.byteLength)));
 })();
 
-test("Florida Sim sits right of V-BAT Sim, KestrelNav is last, and its page has every element its script asks for", () => {
-  assert.match(file("index.html").toString(), /data-go="v-bat-sim">V-BAT Sim<\/button>\s*<button data-go="florida-sim">Florida Sim<\/button>\s*<button data-go="kestrelbeam">KestrelBeam<\/button>\s*<button data-go="kestrelnav">KestrelNav</);
+test("Florida Sim and Hormuz Sim sit right of V-BAT Sim, KestrelNav is last, and its page has every element its script asks for", () => {
+  assert.match(file("index.html").toString(), /data-go="v-bat-sim">V-BAT Sim<\/button>\s*<button data-go="florida-sim">Florida Sim<\/button>\s*<button data-go="hormuz-sim">Hormuz Sim<\/button>\s*<button data-go="kestrelbeam">KestrelBeam<\/button>\s*<button data-go="kestrelnav">KestrelNav</);
   const page = file("nav.html").toString();
   for (const [, id] of file("nav.ts").toString().matchAll(/\$(?:<\w+>)?\("([\w-]+)"\)/g)) assert.ok(page.includes(`id="${id}"`), id);
 });

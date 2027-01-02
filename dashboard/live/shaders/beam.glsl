@@ -430,12 +430,19 @@ void main() {
 //// cityFragment
 in vec3 world, bary, wall;
 flat in vec3 normal, kind;
-uniform bool tropics; // Florida Sim: Cuba lies south of its middle, the Keys up to 95 km north of it, and then the mainland
+uniform int region;   // 1 Florida Sim: Cuba lies south of its middle, the Keys up to 95 km north of it, and then the mainland. 2 Hormuz Sim
 out vec4 color;
 // The paints of Havana, of the wooden houses in the Keys and of Homestead's stucco, and those of shutters.
 const vec3 HAVANA[10] = vec3[10](vec3(.80,.66,.42),vec3(.60,.71,.75),vec3(.63,.74,.65),vec3(.81,.63,.57),vec3(.84,.78,.65),vec3(.78,.53,.43),vec3(.82,.80,.75),vec3(.66,.64,.59),vec3(.48,.66,.66),vec3(.86,.77,.52));
 const vec3 KEYS[10] = vec3[10](vec3(.86,.86,.84),vec3(.88,.88,.85),vec3(.84,.85,.85),vec3(.87,.83,.68),vec3(.71,.80,.85),vec3(.72,.82,.76),vec3(.87,.75,.70),vec3(.86,.86,.83),vec3(.74,.75,.74),vec3(.80,.78,.86));
 const vec3 STUCCO[10] = vec3[10](vec3(.84,.78,.66),vec3(.87,.85,.80),vec3(.86,.74,.62),vec3(.86,.80,.62),vec3(.80,.62,.53),vec3(.76,.78,.70),vec3(.84,.83,.80),vec3(.78,.70,.60),vec3(.83,.69,.60),vec3(.72,.77,.80));
+// Dubai's render, stone and white paint, and the earth colours of the towns across the strait.
+const vec3 GULF[10] = vec3[10](vec3(.88,.84,.76),vec3(.84,.77,.65),vec3(.90,.88,.84),vec3(.80,.71,.58),vec3(.86,.80,.69),vec3(.76,.68,.57),vec3(.91,.89,.86),vec3(.82,.75,.66),vec3(.74,.64,.52),vec3(.87,.82,.74));
+const vec3 IRAN[10] = vec3[10](vec3(.72,.58,.44),vec3(.82,.77,.67),vec3(.66,.52,.40),vec3(.79,.74,.66),vec3(.63,.61,.57),vec3(.77,.66,.51),vec3(.86,.83,.76),vec3(.70,.63,.53),vec3(.60,.47,.37),vec3(.80,.72,.58));
+// The glass of towers, and the sheets of sheds.
+const vec3 TINTS[6] = vec3[6](vec3(.13,.27,.42),vec3(.14,.33,.34),vec3(.33,.25,.17),vec3(.22,.27,.32),vec3(.36,.47,.54),vec3(.10,.19,.31));
+const vec3 SHEETS[5] = vec3[5](vec3(.84,.83,.79),vec3(.78,.73,.63),vec3(.70,.76,.80),vec3(.88,.87,.85),vec3(.72,.70,.66));
+const vec3 TRIMS[5] = vec3[5](vec3(.16,.30,.52),vec3(.58,.16,.13),vec3(.18,.40,.30),vec3(.80,.52,.16),vec3(.36,.37,.40));
 const vec3 LEAF[6] = vec3[6](vec3(.17,.34,.27),vec3(.18,.32,.47),vec3(.33,.21,.14),vec3(.74,.74,.70),vec3(.24,.47,.48),vec3(.44,.36,.26));
 // How much of a pixel falls inside the bars of width w centred in each unit cell.
 float bars(float x,float w) {
@@ -453,6 +460,7 @@ void main() {
   vec3 rgb, emit = vec3(0), n = normal;
   vec3 image = photoAt(world.xy);
   float a = hash(vec3(seed,1.,7.)), b = hash(vec3(seed,2.,7.));
+  bool tropics = region==1, gulf = region==2;
   if (kind.z>.5) {
     // Aerial photos lean tall roofs away from the camera, so towers get a plain gravel roof.
     vec3 plain = mix(vec3(.42,.41,.4),vec3(.66,.65,.62),a)*(.9+.2*noise(world.xy*.35));
@@ -482,12 +490,12 @@ void main() {
       } else rgb *= 1.-close*.2*smoothstep(.72,.98,course)*(1.-smoothstep(.2,.7,fwidth(world.z*4.2)));
     } else {
       rgb *= 1.+close*.16*(noise(world.xy*9.)-.5);
-      if (tropics) {
+      if (region>0) {
         // Sheets of roofing with their seams, stains where rain stands, and patches.
         vec2 q = mat2(cos(a*6.),sin(a*6.),-sin(a*6.),cos(a*6.))*world.xy;
         float mid = 1.-smoothstep(160.,700.,far), stain = noise(q*.23)*.65+noise(q*.9)*.35;
         rgb *= 1.-mid*.17*smoothstep(.4,.8,stain)-close*.13*smoothstep(.47,.5,abs(fract(q.x)-.5))*(1.-smoothstep(.2,.6,fwidth(q.x)));
-        rgb = mix(rgb,world.y<0. ? vec3(.52,.36,.29) : vec3(.74),mid*.3*step(.85,hash(vec3(floor(q*vec2(.21,.13)),seed))));
+        rgb = mix(rgb,tropics && world.y<0. ? vec3(.52,.36,.29) : vec3(.74),mid*.3*step(.85,hash(vec3(floor(q*vec2(.21,.13)),seed))));
       }
     }
   } else if (seed<.5) {
@@ -502,6 +510,16 @@ void main() {
     bool cuba = tropics && world.y<0., keys = tropics && !cuba && world.y<95000.;
     int shade = int(a*9.99);
     if (tropics) paint = cuba ? HAVANA[shade] : keys ? KEYS[shade] : STUCCO[shade];
+    // In the Gulf: 0 framed windows, 1 ribbons, 2 loggias, 3 strips of glass from top to bottom, 4 small windows and darker bays.
+    int style = gulf ? int(hash(vec3(seed,3.,7.))*4.99) : -1;
+    bool shed = gulf && wall.z>38. && tall>4.5 && tall<13. && b>.3, iran = gulf && world.y>50000.;
+    if (gulf) {
+      // The satellite knows the tone of each roof, and walls are much like it unless it is of red tiles.
+      vec3 roof = photoAt(world.xy-normal.xy*2.5);
+      paint = mix(iran ? IRAN[shade] : GULF[shade],min(roof*1.1,vec3(.93)),.4*(1.-smoothstep(.1,.2,roof.r-roof.g)));
+      glass = !iran && tall>34. && b>.34;
+      balconies = !glass && tall>12. && style==2;
+    }
     if (tall>38.) paint = mix(paint,vec3(.62,.63,.63),.55);
     float floors = max(1.,round(tall/3.5)), bays = max(1.,round(wall.z/(glass ? 1.7 : 2.6+2.*b)));
     vec2 grid = vec2(wall.x/max(wall.z,.1)*bays,wall.y/max(tall,.1)*floors);
@@ -512,17 +530,24 @@ void main() {
     bool old = cuba && !glass && !balconies, wooden = keys && house;
     if (old) open = shop ? vec2(.6,.8) : vec2(.4,.72);
     if (wooden) open = vec2(.3,.46);
-    float pane = bars(grid.x,open.x)*bars(grid.y,open.y), around = 0., leaf = 0.;
+    bool ribbon = gulf && !glass && !house && !shop && style==1;
+    if (gulf && !glass && !shop) open = house ? vec2(.38,.5) : ribbon ? vec2(1.,.46) : style==3 ? vec2(.5,.93) : style==4 ? vec2(.42,.56) : open;
+    float pane = (ribbon ? 1. : bars(grid.x,open.x))*bars(grid.y,open.y), around = 0., leaf = 0.;
     vec3 shutter = LEAF[int(b*5.99)];
     if (old) around = bars(grid.x,open.x+.13)*bars(grid.y,min(.97,open.y+.1))-pane;
     else if (tropics && house) around = bars(grid.x,open.x+.07)*bars(grid.y,open.y+.07)-pane;
     if (wooden) leaf = max(0.,bars(grid.x,open.x*1.95)*bars(grid.y,open.y)-pane-around*.5)*step(.3,b);
-    if (wall.z<1.2 || parapet) pane = around = leaf = 0.;
+    if (gulf && (house || style==0) && !glass && !shop) {
+      vec2 o = (cell-.5)/open*2.;
+      if (house && style<3 && o.y>.1) pane *= 1.-close*smoothstep(.9,1.1,length(vec2(o.x,(o.y-.1)/.9))); // round arches
+      around = max(0.,bars(grid.x,open.x+.1)*bars(grid.y,open.y+.09)-pane);
+    }
+    if (wall.z<1.2 || parapet || shed) pane = around = leaf = 0.;
     // Houses skip some windows and have a door by the ground.
     if (house && !cuba && hash(vec3(room,seed+8.))<.25) { pane *= 1.-close; around *= 1.-close; leaf *= 1.-close; }
     vec3 d = normalize(world-eye), r = reflect(d,normal);
     float fresnel = .16+.84*pow(1.-abs(dot(d,normal)),4.);
-    vec3 pale = glass ? mix(vec3(.16,.25,.3),vec3(.22,.3,.32),a) : vec3(.12,.14,.16);
+    vec3 pale = glass ? (gulf ? TINTS[int(hash(vec3(seed,4.,7.))*5.99)] : mix(vec3(.16,.25,.3),vec3(.22,.3,.32),a)) : vec3(.12,.14,.16);
     // A window sits back from the wall: its head is in shade and its frame catches light.
     vec2 off = abs(cell-.5)/open;
     float frame = pane*smoothstep(.40,.47,max(off.x,off.y))*close;
@@ -546,7 +571,20 @@ void main() {
       float board = wall.y/.17;
       rgb *= 1.-close*.2*smoothstep(.78,1.,fract(board))*(1.-smoothstep(.3,.9,fwidth(board)));
       rgb = mix(rgb,vec3(.88),close*(1.-step(.16,min(wall.x,wall.z-wall.x))));
-    } else if (tropics && !glass) rgb = mix(rgb,vec3(.86,.85,.82),mid*smoothstep(tall-.32,tall-.28,wall.y)); // a white edge below the roof
+    } else if (region>0 && !glass) rgb = mix(rgb,vec3(.86,.85,.82),mid*smoothstep(tall-.32,tall-.28,wall.y)); // a white edge below the roof
+    if (shed) {
+      // Ribbed sheets, a coloured band below the roof, and roller doors.
+      float rib = wall.y<1. ? 0. : bars(wall.x/.34,.5)*(1.-smoothstep(.3,.9,fwidth(wall.x/.34))), door = abs(fract(wall.x/13.+a)-.5)*13.;
+      rgb = SHEETS[int(a*4.99)]*(.95+.06*noise(wall.xy*.4))*(1.-close*.12*rib);
+      rgb = mix(rgb,TRIMS[int(b*4.99)],mid*smoothstep(tall-1.1,tall-1.,wall.y));
+      float open_ = (1.-smoothstep(2.1,2.1+fwidth(wall.x),door))*(1.-smoothstep(4.1,4.1+fwidth(wall.y),wall.y));
+      rgb = mix(rgb,vec3(.50,.52,.54)*(1.-.25*close*bars(wall.y/.22,.4)*(1.-smoothstep(.3,.9,fwidth(wall.y/.22)))),open_*mid);
+    } else if (gulf && !glass && !house && style>2) {
+      // Bays in a second colour, which run from the shops to the roof.
+      float bay = step(.5,hash(vec3(mod(room.x,4.),seed,6.)))*(1.-smoothstep(.4,1.,fwidth(grid.x)));
+      rgb = mix(rgb,iran ? paint*.72 : mix(paint*.68,vec3(.52,.34,.25),.35*step(.5,a)),bay*mid*.8);
+    }
+    if (iran && !glass) rgb *= 1.-close*.1*bars(wall.y/.09,.25)*(1.-smoothstep(.3,.9,fwidth(wall.y/.09)));
     rgb = mix(rgb,mix(vec3(.84,.83,.79),paint*1.12,cuba ? .5 : 0.),around*mid);
     rgb = mix(rgb,shutter*slats,leaf*mid);
     rgb = mix(rgb,inside,pane);
@@ -590,18 +628,51 @@ layout(location=0) in vec3 place;
 layout(location=1) in vec3 facing;
 layout(location=2) in vec2 spot;     // along and up the wall, in 1/20 m
 layout(location=3) in float material;
+uniform int posed;                   // for what leans: ships that sink, and missiles
+uniform mat3 pose;
 out vec3 world, normal;
 out vec2 wall, quad;
 flat out int look;
 void main() {
   mat2 turn = mat2(cos(stand.w),sin(stand.w),-sin(stand.w),cos(stand.w));
-  world = vec3(turn*place.xy,place.z)*size+stand.xyz;
-  normal = vec3(turn*facing.xy,facing.z);
+  world = (posed==1 ? pose*place : vec3(turn*place.xy,place.z))*size+stand.xyz;
+  normal = posed==1 ? pose*facing : vec3(turn*facing.xy,facing.z);
   wall = spot*.05;
   look = int(material+.5);
   int k = gl_VertexID%4;
   quad = vec2(k==1||k==2,k>1);
   gl_Position = project(world);
+}
+
+//// puffVertex
+//// The smoke behind a missile: round puffs that face the camera, each with its own place, age from 0 to 1, and size.
+layout(location=0) in vec4 puff;     // where, and its age
+layout(location=1) in vec2 kind;     // metres across, and a number of its own
+out vec2 at;
+out float age, seed;
+out vec3 world;
+const vec2 corners[6] = vec2[6](vec2(-1,-1),vec2(1,-1),vec2(1,1),vec2(-1,-1),vec2(1,1),vec2(-1,1));
+void main() {
+  at = corners[gl_VertexID];
+  age = puff.w; seed = kind.y;
+  // Never thinner than about a pixel, so that a far trail stays a line.
+  float wide = max(kind.x*(.5+3.2*sqrt(age)),distance(puff.xyz,eye)/lens.x*.0016);
+  world = puff.xyz+(axes[0]*at.x+axes[1]*at.y)*wide;
+  gl_Position = project(world);
+}
+
+//// puffFragment
+in vec2 at;
+in float age, seed;
+in vec3 world;
+out vec4 color;
+void main() {
+  float r = length(at), body = (1.-smoothstep(.25,1.,r+.45*(noise(at*2.1+seed*17.)-.5)));
+  float thick = body*.62*pow(1.-age,1.4);
+  if (thick<.004) discard;
+  vec3 smoke = vec3(.86,.85,.83)*(sunlight()*(.55+.25*at.y)+skylight()*.8);
+  float hot = smoothstep(.035,0.,age);
+  color = vec4(air(mix(smoke,vec3(7.,3.2,.9),hot),world)*thick,thick);
 }
 
 //// markFragment

@@ -80,6 +80,10 @@ export const SIMS = {
     about: "Florida Sim: free flight in some 50 drones and fighter jets over a 3D map from Miami and Homestead, Florida, over the Keys, the Dry Tortugas and the strait to Mariel, Havana and Varadero, Cuba. Batteries and tanks never run down here, and time can run 1, 5, 10, 20 or 50 times faster. Some jets carry bombs, which only the pilot drops.",
     tools: [...FLY, "find_buildings"],
   },
+  hormuz: {
+    about: "Hormuz Sim: free flight in some 50 drones and fighter jets over a 3D map of 304 by 304 km round the Strait of Hormuz, from Bandar Abbas, Iran, over Qeshm and Hormuz Island, the shipping lanes and Oman's Musandam fjords to Ras Al Khaimah, Fujairah, Sharjah and a detailed Dubai. Aircraft with wings start over Dubai International Airport. Oil tankers sail through the strait. In this game the pilot can sink them with missiles (F, once locked on), bombs (B) or by crashing into them, and each one raises the price of oil by $2; you can fly there, but firing is the pilot's own task. Batteries and tanks never run down here, and time can run 1, 5, 10, 20 or 50 times faster.",
+    tools: [...FLY, "find_buildings"],
+  },
   ukraine: {
     about: "Ukraine Sim: eight drones over a real 40 by 40 km map round Kramatorsk in Donetsk Oblast. All of them can hover here. The V-BAT's mission is to find a launcher; finding and marking it is the pilot's own task, so do not do it or give away where it is. Time can run faster.",
     tools: ["measure", "find_places", "fly_to", "cruise_around", "land", "adjust_flight", "stop"],
@@ -93,7 +97,7 @@ export const SIMS = {
     tools: ["measure", "start_flight", "fly_to", "land", "sea_search", "circle_contact", "adjust_flight"],
   },
   station: {
-    about: "Kestrel Command: a ground station where a team of drones flies planned survey missions over real field maps. Drones are KST-01, KST-02 and so on. The other simulators are tabs along the top, each with its own Kestrel: Ukraine Sim, V-BAT Sim, KestrelBeam, Florida Sim and KestrelNav.",
+    about: "Kestrel Command: a ground station where a team of drones flies planned survey missions over real field maps. Drones are KST-01, KST-02 and so on. The other simulators are tabs along the top, each with its own Kestrel: Ukraine Sim, V-BAT Sim, KestrelBeam, Florida Sim, Hormuz Sim and KestrelNav.",
     tools: ["measure", "plan_mission", "fly_mission", "playback"],
   },
 } satisfies Record<string, { about: string; tools: readonly ToolName[] }>;

@@ -636,25 +636,28 @@ nav.has-pill button[aria-current]::after{content:none}
 :root:not([data-theme=night]) #stationTabs{gap:4px}
 :root:not([data-theme=night]) #stationTabs :is(button,a){padding:8px;font-size:14px}
 :root:not([data-theme=night]) #stationTabs :is(button,a):is(:hover,:focus-visible){background:var(--panel-hi);color:var(--accent)}
-@media(max-width:1780px){
+@media(max-width:1955px){
   :root[data-theme=night] .masthead{gap:14px}
   .zulu{display:none}
 }
-@media(max-width:1620px){
+@media(max-width:1770px){
   #viewName,#commands kbd{display:none}
 }
-@media(max-width:1480px){
+@media(max-width:1710px){
   .connection{display:none}
   :root[data-theme=night] #stationTabs :is(button,a){padding-inline:8px;letter-spacing:.06em}
   .nav-pill{padding-inline:8px}
 }
-@media(max-width:1290px){
+@media(max-width:1450px){
   :root[data-theme] .masthead{height:auto;padding:10px 14px 0;display:grid;grid-template-columns:1fr auto auto auto;gap:6px 14px}
   :root[data-theme] #stationTabs{grid-column:1/-1;grid-row:2;gap:0;justify-content:space-between}
   :root{--stage:calc(100dvh - 232px)}
 }
-@media(min-width:951px) and (max-width:1290px){
+@media(min-width:1215px) and (max-width:1450px){
   body[data-results] .masthead:has(#stationTabs){display:flex;height:64px;padding-block:0;gap:18px}
+}
+@media(min-width:801px) and (max-width:1060px){
+  :root[data-theme] #stationTabs :is(button,a){font-size:clamp(9px,1.1vw,11px);padding-inline:4px;letter-spacing:0}
 }
 @media(max-width:850px){
   :root{--stage:64dvh}
@@ -671,7 +674,7 @@ nav.has-pill button[aria-current]::after{content:none}
 @media(max-width:355px){
   :root[data-theme] #stationTabs :is(button,a){padding-inline:1px}
 }
-@media(max-width:720px){
+@media(max-width:800px){
   :root[data-theme] #stationTabs:has([data-go]){display:grid;grid-template-columns:repeat(5,auto);height:auto}
   :root[data-theme] #stationTabs [data-go]{padding:9px 3px;font-size:clamp(10px,2.6vw,12px)}
   #stationTabs:has([data-go]) .nav-pill{display:none}
@@ -685,7 +688,7 @@ body[data-results] .masthead{flex:none}
 body[data-results] :is(.connection,#views,#commands,.skip){display:none}
 /* Leaflet needs the station's real dimensions when a shared run is the initial URL. */
 body[data-results] #station{position:fixed;inset:0 0 auto;visibility:hidden;pointer-events:none}
-#results,#pilot,#vbat,#beam,#florida,#nav{display:block;flex:1;width:100%;min-height:0;border:0;color-scheme:dark}
+#results,#pilot,#vbat,#beam,#florida,#hormuz,#nav{display:block;flex:1;width:100%;min-height:0;border:0;color-scheme:dark}
 #missileAlert{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:6;min-width:240px;padding:10px 22px;text-align:center;color:#fff;background:#b3121bf2;border:2px solid #ff5a52;box-shadow:0 0 0 4px #ff3b3033,0 8px 24px #000a;font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;pointer-events:none;animation:missile-pulse .9s steps(2) infinite}
 #missileAlert strong{display:block;font-size:19px;letter-spacing:.18em;margin-bottom:3px}
 @keyframes missile-pulse{50%{background:#5d0a0ef2}}

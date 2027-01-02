@@ -110,6 +110,8 @@ export class Flight {
   gear = false;
   /** Bombs left below it, or undefined where it carries none that one could drop. */
   bombs?: number;
+  /** And missiles, over Hormuz Sim. */
+  missiles?: number;
   /** Seconds in the air, and how many a full tank or battery gives.
    *  shortcut: its published range at top speed, burnt evenly; give each aircraft its endurance if hovering should cost more than cruising. */
   aloft = 0;

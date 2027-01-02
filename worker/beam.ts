@@ -4,7 +4,7 @@
 import { signedIn, visitor, type Env as AccountsEnv } from "./accounts.ts";
 
 /** The areas of dashboard/live/beam.ts; a test compares them. Any other name would open servers of its own. */
-export const AREAS = ["san-diego", "north-county", "florida"];
+export const AREAS = ["san-diego", "north-county", "florida", "hormuz"];
 /** Pilots on one server, and how many of them are people. The others are the AI pilots of dashboard/live/beam-tours.ts; a test compares them. */
 export const PLACES = 10,
   PEOPLE = 8;
@@ -16,8 +16,17 @@ const PER_VISITOR = 10;
 const FASTEST = 30;
 /** Messages a second that end the connection: Cloudflare charges for those that are passed over too. */
 const FLOOD = 100;
-/** The one area with bombs, and metres from its middle to its east and north edges, as in its site.json; a test compares them. */
-export const BOMBED = { area: "florida", half: [140_000, 168_000] };
+/** The areas with bombs, and metres from their middles to their east and north edges, as in their site.json; a test compares them. */
+export const BOMBED: Record<string, [number, number]> = { florida: [140_000, 168_000], hormuz: [152_000, 152_000] };
+/** The area with oil tankers, how many sail there and what can hit one, as in dashboard/live/beam-tankers.ts; a test compares them. A sunk
+ *  one comes back after MEND. */
+export const TANKERS = { area: "hormuz", count: 92 },
+  HOWS = ["missile", "bomb", "drone", "jet"];
+/** Dollars for a barrel of oil on a new server, and how much each tanker that is hit adds. */
+export const OIL = 90,
+  RISE = 2;
+/** Tankers that one visitor can sink in a minute: more than anyone who flies there hits. */
+export const FEATS = 15;
 /** ms for which a bomb's hole stays on the map, as in dashboard/live/beam-damage.ts; a test compares them. And the most holes that a server
  *  remembers, in all and of one visitor. */
 export const MEND = 300_000,
@@ -53,9 +62,17 @@ interface Seat {
   server: string;
   visitor: string;
   since: number;
-  /** Whether there are bombs where this one flies. */
-  bombs: boolean;
+  area: string;
+  /** The price of oil on this server and the tankers that were hit lately, each with when. Every seat holds them, so that they outlast the
+   *  object's sleep for as long as someone is there. */
+  oil?: Oil;
 }
+interface Oil {
+  price: number;
+  /** 100 x when + which for each, as Cloudflare keeps 2,048 bytes for a seat. */
+  sunk: number[];
+}
+const wrecks = ({ sunk }: Oil, now: number) => sunk.map((n) => ({ n, id: n % 100, ago: now - Math.floor(n / 100) })).filter(({ ago }) => ago < MEND);
 
 export async function enterBeam(request: Request, env: Env, now = Date.now()) {
   const url = new URL(request.url),
@@ -78,6 +95,8 @@ export class BeamServers {
   pace = new Map<Socket, [since: number, count: number]>();
   /** Where bombs went off on each server. shortcut: forgotten when the object sleeps, some seconds after the last word; store them if that shows. */
   holes = new Map<string, { at: number[]; since: number; visitor: string }[]>();
+  /** Who has hit a tanker in the last minute. */
+  feats: { visitor: string; since: number }[] = [];
 
   constructor(context: Context) {
     this.context = context;
@@ -111,13 +130,15 @@ export class BeamServers {
     while (!name || (!username && all.some((s) => s.name === name))) name = `Guest ${any(1000, 9000)}`;
     let id = 0;
     while (!id || all.some((s) => s.id === id)) id = any(1, 1e9);
-    const seat: Seat = { id, name, server, visitor: from, since: now, bombs: area === BOMBED.area };
+    const seat: Seat = { id, name, server, visitor: from, since: now, area };
+    if (area === TANKERS.area) seat.oil = all.find((s) => s.server === server)?.oil ?? { price: OIL, sunk: [] };
     this.context.acceptWebSocket(socket);
     socket.serializeAttachment(seat);
     const people = all.filter((s) => s.server === server).map((s) => ({ id: s.id, name: s.name }));
     this.seats.set(socket, seat);
     const hits = this.standing(server, now).map(({ at, since }) => [...at, now - since]);
-    this.send(socket, JSON.stringify({ you: id, name, server, places: PLACES, people, ...(hits.length && { hits }) }));
+    const oil = seat.oil && { price: seat.oil.price, sunk: wrecks(seat.oil, now).map(({ id, ago }) => [id, ago]) };
+    this.send(socket, JSON.stringify({ you: id, name, server, places: PLACES, people, ...(hits.length && { hits }), ...(oil && { oil }) }));
     this.tell(socket, JSON.stringify({ join: id, name }));
     return true;
   }
@@ -130,8 +151,27 @@ export class BeamServers {
     return left;
   }
 
-  /** `[]` from someone who is only looking, `[aircraft, ms, x, y, z, yaw, pitch, roll]` from someone who flies, and `{hit:[x,y,z]}` from
-   *  someone whose bomb has gone off. */
+  /** Somebody has hit a tanker: oil costs more for everyone on the server. */
+  sink(seat: Seat, sunk: unknown, now: number) {
+    const [id, how] = Array.isArray(sunk) ? sunk : [];
+    if (!seat.oil || !Number.isInteger(id) || id < 0 || id >= TANKERS.count || !HOWS.includes(how)) return;
+    const left = wrecks(seat.oil, now);
+    if (left.some((wreck) => wreck.id === id)) return; // she lies on the ground already
+    this.feats = this.feats.filter(({ since }) => now - since < 60_000);
+    if (this.feats.filter(({ visitor }) => visitor === seat.visitor).length >= FEATS) return;
+    this.feats.push({ visitor: seat.visitor, since: now });
+    const oil: Oil = { price: seat.oil.price + RISE, sunk: [...left.map(({ n }) => n), 100 * now + (id as number)] },
+      news = JSON.stringify({ sunk: [id, how], price: oil.price, by: seat.name });
+    for (const [socket, other] of this.seats) {
+      if (other.server !== seat.server) continue;
+      other.oil = oil;
+      socket.serializeAttachment(other);
+      this.send(socket, news);
+    }
+  }
+
+  /** `[]` from someone who is only looking, `[aircraft, ms, x, y, z, yaw, pitch, roll]` from someone who flies, `{hit:[x,y,z]}` from someone
+   *  whose bomb has gone off, and `{sink:[tanker, how]}` from someone who has hit a tanker. */
   webSocketMessage(socket: Socket, message: unknown, now = Date.now()) {
     const seat = this.seats.get(socket);
     if (!seat) return;
@@ -146,10 +186,11 @@ export class BeamServers {
     } catch {
       return;
     }
-    const hit = (place as { hit?: unknown } | null)?.hit;
+    const { hit, sink } = (place ?? {}) as { hit?: unknown; sink?: unknown };
+    if (sink) return this.sink(seat, sink, now);
     if (Array.isArray(hit)) {
-      const [x, y] = BOMBED.half;
-      if (!seat.bombs || hit.length !== 3 || !hit.every((n, i) => typeof n === "number" && Math.abs(n) < [x, y, 10_000][i])) return;
+      const [x, y] = BOMBED[seat.area] ?? [0, 0];
+      if (hit.length !== 3 || !hit.every((n, i) => typeof n === "number" && Math.abs(n) < [x, y, 10_000][i])) return;
       const holes = this.standing(seat.server, now);
       if (holes.length >= HOLES || holes.filter(({ visitor }) => visitor === seat.visitor).length >= EACH) return;
       this.holes.set(seat.server, [...holes, { at: hit as number[], since: now, visitor: seat.visitor }]);

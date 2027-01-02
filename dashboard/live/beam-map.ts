@@ -34,6 +34,8 @@ export class Chart {
   declare view: MapView;
   /** Shown while there are any. */
   borders: Borders | null = null;
+  /** Ships to show, and the one that is aimed at. */
+  ships: () => { p: number[]; yaw: number; aimed: boolean }[] = () => [];
   /** Shared by all maps, the one used last at the end: null while a photo is on its way. */
   static photos = new Map<string, ImageBitmap | null>();
 
@@ -41,7 +43,8 @@ export class Chart {
   constructor(canvas: HTMLCanvasElement, area: Area, towns: Town[], size: number, arrived: () => void) {
     Object.assign(this, { canvas, area, towns, arrived, view: { size, x: 0, y: 0 } });
   }
-  private photo(url: string) {
+  /** The photo of a key, which is read once. */
+  private photo(url: string, read: () => Promise<ImageBitmap>) {
     const { photos } = Chart,
       held = photos.get(url);
     if (held !== undefined) {
@@ -50,7 +53,7 @@ export class Chart {
       return held;
     }
     photos.set(url, null);
-    picture(url).then((image) => (photos.set(url, image), this.arrived()), () => setTimeout(() => photos.delete(url), 4000)); // and then it is asked for again
+    read().then((image) => (photos.set(url, image), this.arrived()), () => setTimeout(() => photos.delete(url), 4000)); // and then it is asked for again
     const [[oldest, image]] = photos;
     if (photos.size > KEPT) {
       image?.close();
@@ -87,8 +90,8 @@ export class Chart {
     c.setTransform(dense, 0, 0, dense, 0, 0);
     c.fillStyle = "#16263a";
     c.fillRect(0, 0, w, h);
-    const lay = (url: string, west: number, north: number, across: number, down: number) => {
-      const photo = this.photo(url);
+    const lay = (url: string, west: number, north: number, across: number, down: number, read = () => picture(url)) => {
+      const photo = this.photo(url, read);
       if (photo) c.drawImage(photo, x(west), y(north), across * scale, down * scale);
     };
     // Each photo is laid only where the one below it is too coarse.
@@ -103,7 +106,7 @@ export class Chart {
         for (let col = Math.max(0, Math.floor((wide / 2 + view.x - view.size / 2) / metres)); col < Math.min(across, (wide / 2 + view.x + view.size / 2) / metres); col++) {
           // Open sea has no photo.
           const land = area.meta.kinds.slice(row * SIDE, (row + 1) * SIDE).some((line) => /[^0]/.test(line.slice(col * SIDE, (col + 1) * SIDE)));
-          if (land) lay(area.file("mid", col, row), col * metres - wide / 2, high / 2 - row * metres, metres, metres);
+          if (land) lay(`${area.path}mid ${col} ${row}`, col * metres - wide / 2, high / 2 - row * metres, metres, metres, async () => createImageBitmap(await area.picture("mid", col, row)));
         }
     }
 
@@ -130,6 +133,27 @@ export class Chart {
       write(town.name, Math.max(room, Math.min(w - room, tx)), Math.max(9, Math.min(h - 9, ty)), font);
     }
 
+    for (const { p, yaw, aimed } of this.ships()) {
+      const [sx, sy] = [x(p[0]), y(p[1])];
+      if (sx < -4 || sx > w + 4 || sy < -4 || sy > h + 4) continue;
+      const long = Math.max(w < 300 ? 3.2 : 4.5, 159 * scale);
+      c.save();
+      c.translate(sx, sy);
+      c.rotate(yaw);
+      c.beginPath();
+      c.moveTo(0, -long);
+      c.lineTo(0.42 * long, -0.35 * long);
+      c.lineTo(0.42 * long, long);
+      c.lineTo(-0.42 * long, long);
+      c.lineTo(-0.42 * long, -0.35 * long);
+      c.closePath();
+      c.fillStyle = aimed ? "#ff3b2f" : "#ffb35c";
+      c.strokeStyle = "#000b";
+      c.lineWidth = 1;
+      c.stroke();
+      c.fill();
+      c.restore();
+    }
     drawArrow(c, mx, my, me.heading);
 
     const span = measure(view.size),

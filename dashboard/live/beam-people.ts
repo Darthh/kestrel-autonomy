@@ -7,6 +7,7 @@ import { project } from "./beam-labels.ts";
 import type { BeamScene, Shot } from "./beam-scene.ts";
 import { tours } from "./beam-tours.ts";
 import type { Tour } from "./beam-tours.ts";
+import type { How } from "./beam-tankers.ts";
 import { names } from "./jets.ts";
 
 /** x, y, z, yaw, pitch, roll */
@@ -72,6 +73,12 @@ interface News {
   /** Where a bomb has gone off, and on joining all of the last minutes, each with how many ms ago. */
   hit?: Flight["p"];
   hits?: [...Flight["p"], number][];
+  /** A tanker that someone hit and with what, who it was, and what oil costs now. On joining, the price and all that were hit lately, each
+   *  with how many ms ago. */
+  sunk?: [id: number, how: How];
+  price?: number;
+  by?: string;
+  oil?: { price: number; sunk: [id: number, ago: number][] };
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -97,6 +104,9 @@ export class People {
   listed = "";
   /** Somebody's bomb has gone off, so many ms ago. */
   struck: (at: Flight["p"], ago: number) => void = () => {};
+  /** Somebody, maybe oneself, has hit a tanker. And how things stood with the oil when one came. */
+  sunk: (id: number, how: How, price: number, by: string) => void = () => {};
+  oil: (price: number, sunk: [id: number, ago: number][]) => void = () => {};
 
   /** `spot` places a landmark on the map, and `go` moves the map's camera to someone. */
   constructor(scene: BeamScene, world: World, area: string, spot: (landmark: string) => [number, number] | null, go: People["go"]) {
@@ -175,7 +185,9 @@ export class People {
       this.me = { name: news.name!, server: news.server!, places: news.places! };
       for (const { id, name } of news.people!) this.add(id, name);
       for (const [x, y, z, ago] of news.hits ?? []) this.struck([x, y, z], ago);
+      if (news.oil) this.oil(news.oil.price, news.oil.sunk);
     } else if (news.hit) this.struck(news.hit, 0);
+    else if (news.sunk) this.sunk(...news.sunk, news.price!, news.by!);
     else if (news.join) {
       this.add(news.join, news.name!);
       this.sent = -Infinity; // they have not heard where one is
@@ -201,6 +213,13 @@ export class People {
   /** Tell the others where one's bomb has gone off. The server remembers it for who comes later. */
   strike(at: Flight["p"]) {
     if (this.socket?.readyState === 1) this.socket.send(JSON.stringify({ hit: at.map((v) => Number(v.toFixed(2))) }));
+  }
+
+  /** Tell the server that one has hit a tanker. False where there is none to tell. */
+  sink(id: number, how: How) {
+    if (!this.me || this.socket?.readyState !== 1) return false;
+    this.socket.send(JSON.stringify({ sink: [id, how] }));
+    return true;
   }
 
   add(id: number, name: string) {

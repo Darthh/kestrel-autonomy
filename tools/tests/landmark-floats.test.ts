@@ -58,6 +58,8 @@ async function floating(area: string) {
     if (entry.name === "Fleet Science Center roofs") continue; // they stand on the surveyed building
     if (entry.name === "Torrey Pines Gliderport") continue; // its paragliders fly
     if (entry.name === "Fat Albert") continue; // a balloon
+    if (/^(Mosques|Wind towers) /.test(entry.name)) continue; // domes and towers on the mapped buildings
+    if (entry.name === "Burj Khalifa upper" || entry.name === "The Link") continue; // one stands on the lower half, and the other on two towers
     const queue = boxes.filter((_, i) => held[i]);
     for (let a = queue.pop(); a; a = queue.pop())
       boxes.forEach((b, i) => {
@@ -74,5 +76,5 @@ async function floating(area: string) {
   return found;
 }
 
-for (const area of ["san-diego", "north-county", "florida"])
+for (const area of ["san-diego", "north-county", "florida", "hormuz"])
   test(`no piece of a landmark floats in ${area}`, async () => assert.deepEqual(await floating(area), []));

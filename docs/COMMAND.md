@@ -125,7 +125,7 @@ These are estimates: the V-BAT's cruise of 54 kn and top speed of 81 kn, rounded
 
 ## Explore San Diego County in 3D
 
-Open [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam) to the right of **Florida Sim**. It is a 3D model of San Diego County in two halves of 56 × 43 km, and **Area** switches between them. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Photos, houses and trees load around the place you are looking at, those ahead first, and are freed again when you have moved on.
+Open [KestrelBeam](https://kestrel-autonomy.com/live/#kestrelbeam) to the right of **Hormuz Sim**. It is a 3D model of San Diego County in two halves of 56 × 43 km, and **Area** switches between them. The terrain and photos are USGS survey data. Building heights and pitched roofs were measured by aerial lidar where it covers them. Photos, houses and trees load around the place you are looking at, those ahead first, and are freed again when you have moved on.
 
 | Area | Holds |
 | --- | --- |
@@ -261,6 +261,34 @@ A bomb tears a hole about 26 m wide through buildings, piers and ships, with flo
 Only what is near you loads: photos, houses, trees and the shore within 5 km, coarser photos of the land out to 30 km, and one picture of everything beyond. The open sea needs no files. What you leave behind is freed.
 
 **1×, 5×, 10×, 20× and 50×**, above the flight's buttons or on keys **1** to **5**, run the flight that many times faster. The aircraft flies as it would in that time, so at 50× a second on the stick is most of a minute of turning: slow down to steer closely or land. After a crash the speed is back at 1×. An F-16 at full throttle low over the sea crosses in 13 minutes, or 16 seconds at 50×, and a Mavic 3 in over four hours, or five minutes. No tank or battery runs empty here, because most drones could not cross. [How the map is built, and its limits](../dashboard/live/assets/beam/README.md#florida-sim)
+
+## Fly the Strait of Hormuz
+
+Open [Hormuz Sim](https://kestrel-autonomy.com/live/#hormuz-sim) to the right of **Florida Sim**. It works the same way on a map of 304 × 304 km, from the mountains behind Bandar Abbas in Iran to the desert south of Dubai, with the same hangar, controls, instruments, servers and the speeds from 1× to 50×. No tank or battery runs empty here either. Dubai to Bandar Abbas is 241 km.
+
+**Aircraft with wings start over Dubai International Airport**, above runway 30L and heading for the Creek, wherever you were looking. Drones that hover start where the camera looks.
+
+| Part | Holds |
+| --- | --- |
+| Dubai | Every building on the map, 390,000 in all, with Burj Khalifa, Burj Al Arab, both Atlantis hotels on the Palm, the Dubai Frame, the Museum of the Future, the Emirates Towers, Ain Dubai, the towers of the Marina, Downtown and Sheikh Zayed Road in the looks of their districts, the Opus, the DIFC Gate, Madinat Jumeirah and Al Fahidi with their wind towers, the golden metro stations, the Creek with its dhows, Meydan, Expo City, the airport with its concourses and airliners, and Jebel Ali Port |
+| The Emirates | Sharjah, Ajman, Umm Al Quwain, Ras Al Khaimah with Jebel Jais, and on the other coast Dibba, Khor Fakkan, Fujairah and its oil terminal, and Hatta |
+| Oman | The fjords of Musandam, Khasab with its castle, and Shinas |
+| Iran | Bandar Abbas with Shahid Rajaee Port and the refinery, Qeshm, Hormuz, Larak and Hengam, Minab, and the coast to Bandar Lengeh and Sirik |
+| The strait | The shipping lanes with [oil tankers](#fly-the-strait-of-hormuz) that sail, container ships and gas carriers, ships at anchor off Fujairah, and the islands of Abu Musa, the Tunbs and Siri |
+
+There are two races: **Dubai Coast**, 26 km through the Dubai Frame, along the beaches and over the Palm to Atlantis, and **Musandam Fjords**, 18 km between cliffs.
+
+**Borders.** The large map (**M**) shows the waters of the Emirates, Oman and Iran to 12 nautical miles and the agreed lines between them. The waters round Abu Musa and the Tunbs, which Iran holds and the Emirates claim, are marked as disputed.
+
+**Oil tankers.** About 80 sail in and out through the strait, and 13 lie at anchor. Everyone on a server sees the same ones in the same places, and the maps show them in orange. You can sink them in four ways:
+
+- **Missiles.** Jets carry four and large drones, such as the MQ-9, two. Point the nose at a tanker within 30 km, or select one. Yellow brackets close in on it with faster and faster beeps, and after 1.4 seconds they turn red with a long tone: it is locked. Press **F**, the **Missile** button or the second button of a gamepad. You hear the missile leave and its motor draw away, and the box counts the seconds until it hits. New missiles come 20 seconds after the last one.
+- **Bombs.** Every aircraft carries some here, and small drones carry small ones. Press **B** or the **Bomb** button while a tanker is locked and the bomb follows it. Without a lock, or when the locked one is out of a bomb's reach, bombs work as over [Florida](#fly-from-florida-to-havana).
+- **Crashing into one** with a drone or a jet.
+
+The tanker blows up, burns and goes down, and another sails in its place after 5 minutes. Each one that is hit raises the **price of oil**, which stands below the compass, by $2 for everyone on the server. It starts at $90 a barrel, and a notice says what it costs now and who hit the tanker with what. The price lasts for as long as someone is on the server. This is a game: the ships, the missile and the price are made up, and Kestrel's own simulator has nothing of the kind.
+
+**What is not real.** The ships, the aircraft at the gates, the containers and the parked cars are made up. No open map has more than a few buildings in Iran, and some new quarters of the Emirates are missing too, so the houses there stand by rule along streets that are mapped. [How the map is built, and its limits](../dashboard/live/assets/beam/README.md#hormuz-sim)
 
 ## Fly San Diego without GPS
 

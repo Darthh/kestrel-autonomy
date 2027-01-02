@@ -79,7 +79,7 @@ aside h2 #hit,aside h2 #range{margin-left:auto}
 #controls button{padding:0 9px}
 /* What belongs to the flight, and to the route before it. */
 body:not(.live) :is(.flying,#rates,#readout,#aids),.live #guide .before{display:none}
-#brief{position:absolute;top:calc(var(--gap) + 52px);right:var(--gap);width:300px;max-height:calc(100% - 2 * var(--gap) - 52px - 52px);display:flex;flex-direction:column;gap:9px;padding:14px;background:#0b0b0cf0;border:1px solid var(--edge-hi);font:400 13.5px/1.4 var(--sans)}
+#brief{position:absolute;top:var(--gap);right:var(--gap);width:300px;max-height:calc(100% - 2 * var(--gap) - 52px);display:flex;flex-direction:column;gap:9px;padding:14px;background:#0b0b0cf0;border:1px solid var(--edge-hi);font:400 13.5px/1.4 var(--sans)}
 #brief h2{font:600 18px/1.2 var(--sans);letter-spacing:-.015em}
 #sum{margin-left:auto}
 #brief p{color:#d5d5d8}
@@ -151,9 +151,9 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   @keyframes show{from{opacity:0;transform:translateY(6px)}}
 }
 
-/* The K takes the corner, over the camera and the radar. Its chat needs their room. */
+/* The K stands to the left of the camera and the radar, or of what to do before a flight. */
 main{--kestrel-top:var(--gap);--kestrel-right:var(--gap);--kestrel-below:150px}
 @media(min-width:821px),(orientation:landscape){
-  aside{top:calc(var(--gap) + 52px)}
-  main:has(.kestrel-k[aria-expanded=true]) :is(aside,#brief){display:none}
+  main{--kestrel-right:calc(var(--gap) + var(--side) + 8px)}
+  body:not(.live) main{--kestrel-right:calc(var(--gap) + 308px)}
 }

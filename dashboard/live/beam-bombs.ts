@@ -1,4 +1,5 @@
-// The GBU-39 glide bombs that some jets carry over Florida Sim: how they hang below the jet, fly to their mark and go off.
+// The GBU-39 glide bombs that some jets carry over Florida Sim, and everything that flies over Hormuz Sim: how they hang below the jet, fly to
+// their mark and go off.
 // What they do to the map is in beam-damage.ts.
 import { fetchMesh } from "./airframes.ts";
 import type { MeshPart } from "./airframes.ts";
@@ -12,6 +13,7 @@ import type { Actor, BeamScene, Program, Shot } from "./beam-scene.ts";
 import type { Explosion } from "./explosion.ts";
 import { jets } from "./jets.ts";
 import { MARK_STRIDE } from "./landmarks.ts";
+import type { Ship, Tankers } from "./beam-tankers.ts";
 
 interface Racks {
   /** Where the racks hang, ahead, up and to the right in the units of the jet's model: left and right in turn. */
@@ -28,6 +30,10 @@ export const ARMED: Record<string, Racks> = {
   f16: { at: pair(-0.57, -0.074, 0.7) },
 };
 export const load = (id: string) => (Object.hasOwn(ARMED, id) ? 4 * ARMED[id].at.length : 0);
+/** What comes out of the belly of an aircraft without racks, where all carry some. */
+const BELLY = 4;
+/** How large a bomb is that an aircraft of so many metres takes along: a real one from 5 m on. */
+const portion = (metres: number) => Math.max(0.15, Math.min(1, metres / 5));
 /** Metres from the top of a rack to its bombs, in the order they go: ahead, up and to the right. */
 const SLOTS: Vec3[] = [[0.93, -0.3, -0.13], [-0.93, -0.3, 0.13], [0.93, -0.3, 0.13], [-0.93, -0.3, -0.13]];
 const PYLON = 0.36,
@@ -49,6 +55,7 @@ const BLASTS = 5;
 
 /** Metres from the middle of a jet to its bombs, ahead, up and right, in the order they go: from each rack in turn. `unit` is one of its model's. */
 function places(id: string, unit: number): Vec3[] {
+  if (!Object.hasOwn(ARMED, id)) return Array<Vec3>(BELLY).fill([0, -0.12 * unit, 0]);
   const { at, pylon } = ARMED[id];
   return SLOTS.flatMap((slot) => at.map((rack): Vec3 => [rack[0] * unit + slot[0], rack[1] * unit + slot[1] - (pylon ? PYLON : 0), rack[2] * unit + slot[2]]));
 }
@@ -90,6 +97,10 @@ interface Falling {
   since: number;
   /** One's own: the others hear of those from here. */
   mine: boolean;
+  /** The number of the tanker that it is meant for, which sails on meanwhile. */
+  ship?: number;
+  /** Its size, as a share of a real one's. */
+  size: number;
 }
 interface Ruin {
   hit: Hit;
@@ -167,6 +178,9 @@ export class Bombs implements Actor {
   mark: Vec3 | null = null;
   /** Seconds until there are new bombs. */
   wait = 0;
+  /** Over Hormuz Sim: its tankers, and what a bomb on one of them does. */
+  fleet: Tankers | null = null;
+  sunk: (ship: Ship) => void = () => {};
   /** The page's clock, ms. */
   now = 0;
   private pieces: { bomb: Piece[]; rack: Piece[] } | null = null;
@@ -205,10 +219,10 @@ export class Bombs implements Actor {
     }
   }
   /** Set up the aircraft's program for things measured in metres. */
-  private bare({ at }: Program, axes: { forward: Vec3; right: Vec3; up: Vec3 }) {
+  private bare({ at }: Program, axes: { forward: Vec3; right: Vec3; up: Vec3 }, size = 1) {
     const { gl } = this.scene;
-    gl.uniformMatrix3fv(at("body"), false, [...axes.forward, ...axes.up, ...axes.right]);
-    gl.uniform1f(at("metre"), 1);
+    gl.uniformMatrix3fv(at("body"), false, [...axes.forward, ...axes.up, ...axes.right].map((c) => c * size));
+    gl.uniform1f(at("metre"), size);
     gl.uniform1f(at("tip"), 1e9);
     gl.uniform3f(at("petals"), -1e9, 1, 0);
     gl.uniform2f(at("iris"), 0, 0);
@@ -232,8 +246,12 @@ export class Bombs implements Actor {
 
   // --- dropping
 
+  /** How many an aircraft carries. */
+  carried(id: string) {
+    return load(id) || (this.fleet ? BELLY : 0);
+  }
   arm(flight: Flight) {
-    flight.bombs = load(flight.id) || undefined;
+    flight.bombs = this.carried(flight.id) || undefined;
     this.wait = 0;
   }
   private surface = (x: number, y: number, z: number) => {
@@ -242,7 +260,8 @@ export class Bombs implements Actor {
     return z > ground + 200 ? ground : Math.max(ground, ...this.world.parts(x, y).filter(([base]) => base < z + 1).map(([, top]) => top));
   };
   /** Where the next bomb goes, and why it cannot, if so. */
-  aim(flight: Flight): { at: Vec3 | null; why: string } {
+  aim(flight: Flight, ship: Ship | null = null): { at: Vec3 | null; why: string } {
+    if (ship) return { at: ship.p, why: reaches(flight.p, flight.v, ship.p) };
     if (this.mark) return { at: this.mark, why: reaches(flight.p, flight.v, this.mark) };
     const at = ballistic(flight.p, flight.v, this.surface);
     return { at, why: at && this.scene.area.has(at[0], at[1]) ? "" : "Off the map" };
@@ -266,10 +285,10 @@ export class Bombs implements Actor {
     return !!this.mark;
   }
   /** Let one go. Gives back why not, or nothing. */
-  drop(flight: Flight, unit: number) {
+  drop(flight: Flight, unit: number, ship: Ship | null = null) {
     if (!flight.bombs) return `New bombs in ${Math.ceil(this.wait)} s`;
     if (flight.landed || flight.crashed) return "Take off first";
-    const { at, why } = this.aim(flight);
+    const { at, why } = this.aim(flight, ship);
     if (why || !at) return why || "Nothing below";
     const place = places(flight.id, unit).at(-flight.bombs)!,
       { forward, right, up } = flight.axes();
@@ -279,6 +298,8 @@ export class Bombs implements Actor {
       mark: [...at],
       since: 0,
       mine: true,
+      ship: ship?.id,
+      size: Object.hasOwn(ARMED, flight.id) ? 1 : portion(flight.size),
     });
     if (!--flight.bombs) this.wait = RELOAD;
     return "";
@@ -291,14 +312,18 @@ export class Bombs implements Actor {
     this.now = now;
     for (const bomb of [...this.falling])
       for (let left = dt; left > 0; left -= 0.02) {
-        const step = Math.min(0.02, left);
+        const step = Math.min(0.02, left),
+          ship = this.fleet?.ship(bomb.ship);
+        if (ship) bomb.mark = [ship.p[0], ship.p[1], 12];
         glide(bomb, step);
         const [x, y, z] = bomb.p,
           near = length(bomb.p.map((v, i) => v - bomb.mark[i])) < length(bomb.v) * step + 1.5,
           gone = !this.scene.area.has(x, y) || bomb.since > 400;
         if (!near && !gone && z > this.surface(x, y, z)) continue;
         this.falling.splice(this.falling.indexOf(bomb), 1);
-        if (!gone) {
+        const below = gone ? null : (this.fleet?.at(x, y) ?? (near ? ship : null));
+        if (below) this.sunk(below);
+        else if (!gone) {
           this.hit(near ? bomb.mark : bomb.p, now);
           if (bomb.mine) this.struck(near ? bomb.mark : bomb.p);
         }
@@ -312,7 +337,7 @@ export class Bombs implements Actor {
       this.clear(ruin);
       this.shade(now);
     }
-    if (!flight?.bombs && flight && load(flight.id) && this.wait > 0 && (this.wait -= dt) <= 0) {
+    if (!flight?.bombs && flight && this.carried(flight.id) && this.wait > 0 && (this.wait -= dt) <= 0) {
       this.arm(flight);
       return true;
     }
@@ -382,13 +407,13 @@ export class Bombs implements Actor {
       gl.uniform2f(craft.at("steer"), 0, 0);
       gl.uniform1i(craft.at("ghost"), 0);
       gl.uniform1i(craft.at("glass"), 0);
-      for (const { p, v, since } of falling) {
+      for (const { p, v, since, size } of falling) {
         const speed = length(v) || 1,
           forward = v.map((c) => c / speed) as Vec3,
           flat = Math.hypot(forward[0], forward[1]) || 1,
           right: Vec3 = [forward[1] / flat, -forward[0] / flat, 0],
           up: Vec3 = [right[1] * forward[2] - right[2] * forward[1], right[2] * forward[0] - right[0] * forward[2], right[0] * forward[1] - right[1] * forward[0]];
-        this.bare(craft, { forward, right, up });
+        this.bare(craft, { forward, right, up }, size);
         gl.uniform3fv(craft.at("place"), p);
         gl.uniform3fv(craft.at("off"), p.map((c, i) => c - scene.eye[i]));
         this.show(craft, pieces.bomb, [0, 0, 0], clamp((since - FREE) / SWING, 0, 1));
@@ -423,7 +448,7 @@ export class Bombs implements Actor {
       .sort((a, b) => b.away - a.away);
     for (const { hit, size, life, since } of lit) {
       const { at, ground } = hit;
-      paint.explosion.draw({ at: [at[0], at[1], ground + 0.4 * Math.max(0, at[2] - ground)], size, since, life }, use);
+      paint.explosion.draw({ at: [at[0], at[1], ground + 0.4 * Math.max(0, at[2] - ground)], size, since, life, wet: hit.wet }, use);
     }
     if (lit.length) scene.gl.bindVertexArray(null);
   }

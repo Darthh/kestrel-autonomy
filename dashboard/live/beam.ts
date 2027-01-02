@@ -7,12 +7,17 @@ import { assist } from "./beam-kestrel.ts";
 import { BeamCamera } from "./beam-effects.ts";
 import { CITIES, LANDMARKS, Labels, TOWNS } from "./beam-labels.ts";
 import { Chart } from "./beam-map.ts";
+import { Missiles } from "./beam-missiles.ts";
 import { People } from "./beam-people.ts";
 import { COURSES } from "./beam-race.ts";
 import { BeamScene, LOADS } from "./beam-scene.ts";
 import type { Shot, View } from "./beam-scene.ts";
+import { Tankers } from "./beam-tankers.ts";
+import type { How, Ship } from "./beam-tankers.ts";
 import { drawCompass, wheeled } from "./compass.ts";
 import * as loading from "./loading.ts";
+import { LARGE } from "./beam-large.ts";
+import type { Large } from "./beam-large.ts";
 
 /** The areas, by their folders, and a few views of each. The first view opens. The tags on the map lead everywhere else. */
 const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
@@ -50,12 +55,31 @@ const AREAS: Record<string, { name: string; views: Record<string, View> }> = {
     "Casablanca Shipyard": { target: [-83018, -125060, 5], yaw: 2.6, pitch: 0.4, distance: 620 },
     Varadero: { target: [28391, -123707, 5], yaw: 0.9, pitch: 0.34, distance: 2600 },
   } },
+  hormuz: { name: "Hormuz Sim", views: {
+    "Dubai Airport": { target: [-57928, -86009, 10], yaw: 4.13, pitch: 0.24, distance: 2700 },
+    "Burj Khalifa": { target: [-67110, -92092, 260], yaw: 0.9, pitch: 0.16, distance: 1900 },
+    "Burj Al Arab": { target: [-76096, -98238, 110], yaw: 2.5, pitch: 0.2, distance: 900 },
+    "Palm Jumeirah": { target: [-81189, -100400, 10], yaw: 5.5, pitch: 0.52, distance: 6200 },
+    "Dubai Marina": { target: [-80700, -104618, 90], yaw: 0.75, pitch: 0.2, distance: 2600 },
+    "Dubai Frame": { target: [-64448, -87868, 60], yaw: 3.5, pitch: 0.2, distance: 900 },
+    "Dubai Creek": { target: [-64470, -84650, 10], yaw: 2.5, pitch: 0.34, distance: 1900 },
+    "The World": { target: [-78097, -89287, 5], yaw: 2.4, pitch: 0.55, distance: 9000 },
+    "Jebel Ali Port": { target: [-89334, -112483, 15], yaw: 0.9, pitch: 0.34, distance: 3200 },
+    "Sharjah": { target: [-55875, -76878, 20], yaw: 0.9, pitch: 0.32, distance: 2600 },
+    "Jebel Jais": { target: [20033, -9180, 1250], yaw: 0.6, pitch: 0.3, distance: 9000 },
+    "Khasab": { target: [30885, 18539, 20], yaw: 2.4, pitch: 0.3, distance: 4200 },
+    "Musandam Fjords": { target: [45968, 21132, 60], yaw: 0.4, pitch: 0.34, distance: 9000 },
+    "Fujairah": { target: [42337, -96500, 15], yaw: 0.1, pitch: 0.3, distance: 4200 },
+    "Shipping Lanes": { target: [55515, 55073, 20], yaw: 2.55, pitch: 0.2, distance: 900 },
+    "Hormuz Island": { target: [51581, 116500, 40], yaw: 0.1, pitch: 0.4, distance: 5200 },
+    "Bandar Abbas": { target: [33197, 127000, 20], yaw: 0.0, pitch: 0.3, distance: 3600 },
+  } },
 };
 const asked = new URLSearchParams(location.search).get("area") ?? "";
 const AREA = Object.hasOwn(AREAS, asked) ? asked : "san-diego";
 const PLACES = AREAS[AREA].views;
-/** It is a simulator of its own by name, on the same page. */
-const FLORIDA = AREA === "florida";
+/** Florida Sim and Hormuz Sim are simulators of their own by name, on the same page. */
+const BIG = LARGE[AREA] as Large | undefined;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>("city"),
@@ -72,8 +96,13 @@ let scene: BeamScene,
   labels: Labels,
   cockpit: Cockpit,
   people: People,
-  /** Over Florida Sim some jets carry them. */
+  /** Over Florida Sim some jets carry them, and over Hormuz Sim all aircraft. */
   bombs: Bombs | undefined,
+  /** The oil tankers of Hormuz Sim, and what flies at them. */
+  tankers: Tankers | undefined,
+  missiles: Missiles | undefined,
+  /** Dollars for a barrel, as the server says, or as it has gone up here where there is none. */
+  price = 90,
   /** The map in the corner, and the large one. */
   mini: Chart,
   chart: Chart,
@@ -94,7 +123,7 @@ function fail(error: unknown) {
 }
 
 /** What lies over the picture, where no label goes. */
-const over = [$("where").parentElement!, $("people"), $("guide"), $("instruments"), $("mini"), $("compass")];
+const over = [$("where").parentElement!, $("people"), $("guide"), $("instruments"), $("mini"), $("compass"), $("oil")];
 // Draw only while something changes, so a still view costs nothing.
 function redraw() {
   if (!frame && scene) frame = requestAnimationFrame(tick);
@@ -137,6 +166,8 @@ function tick(now: number) {
   if (traffic && last) scene.clock! += dt;
   if (!still.matches && (traffic || flying)) scene.waveTime += dt;
   shown = shot;
+  tankers?.move(now);
+  if (missiles?.step(dt * (flying ? cockpit.haste : 1), cockpit.flight)) cockpit.say("New missiles on the rails", 4);
   if (bombs) {
     if (bombs.step(dt * (flying ? cockpit.haste : 1), now, cockpit.flight)) cockpit.say("New bombs on the racks", 4);
     bombs.prepare(shot);
@@ -156,7 +187,7 @@ function tick(now: number) {
   if (known !== (known = scene.shares.length)) labels.measure();
   labels.show(shot, canvas.clientWidth, canvas.clientHeight, over.map((e) => [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]));
   people.report(cockpit.flight?.crashed ? null : cockpit.flight, now);
-  last = moving || traffic || flying || near || led || bombs?.busy ? now : 0;
+  last = moving || traffic || flying || near || led || bombs?.busy || missiles?.busy || tankers?.busy ? now : 0;
   // Ten times a second is enough for the maps, and the last picture always counts.
   if (!last || now - mapped > 90) here(shot, now);
   bearings(shot);
@@ -167,7 +198,8 @@ function idle() {
   if (frame || !shown || document.hidden) return;
   people.move(performance.now(), 0.1, $("traffic").getAttribute("aria-pressed") === "true");
   bombs?.step(0, performance.now(), null);
-  if (people.show(shown, canvas.clientWidth, canvas.clientHeight) || bombs?.busy) redraw();
+  tankers?.move(performance.now());
+  if (people.show(shown, canvas.clientWidth, canvas.clientHeight) || bombs?.busy || tankers?.busy) redraw();
 }
 
 function resize() {
@@ -221,6 +253,13 @@ function visit(place: View) {
   // Turn the short way round.
   goal.yaw += Math.round((view.yaw - goal.yaw) / (2 * Math.PI)) * 2 * Math.PI;
   redraw();
+}
+
+/** A view of the lanes, moved to the tanker that is nearest to it now. */
+function abeam(place: View): View {
+  const away = ({ p }: Ship) => Math.hypot(p[0] - place.target[0], p[1] - place.target[1]),
+    near = tankers?.ships.filter(({ sails }) => sails).sort((a, b) => away(a) - away(b))[0];
+  return near ? { ...place, target: [near.p[0], near.p[1], 20], yaw: near.yaw + 2.2 } : place;
 }
 
 function names() {
@@ -277,7 +316,7 @@ function bearings({ forward }: Shot) {
 /** Open or close the large map, on M. A flight goes on below it. */
 function unfold(open = $("map").hidden) {
   $("map").hidden = !open;
-  if (open && FLORIDA) {
+  if (open && BIG) {
     chart.centre(self().x, self().y); // it is higher than the map can show at once
     void claim();
   }
@@ -306,8 +345,9 @@ function charted() {
       const place = spot(...at);
       return place ? [{ name, x: place[0], y: place[1], small: list === TOWNS }] : [];
     }));
-  mini = new Chart($<HTMLCanvasElement>("mini-map"), area, towns, FLORIDA ? 24000 : 8000, redraw);
+  mini = new Chart($<HTMLCanvasElement>("mini-map"), area, towns, BIG ? 24000 : 8000, redraw);
   chart = new Chart($<HTMLCanvasElement>("chart"), area, towns, area.meta.size[0], redraw);
+  if (tankers) for (const map of [mini, chart]) map.ships = () => tankers!.ships.map(({ id, p, yaw }) => ({ p, yaw, aimed: id === missiles?.target }));
   zoomable(mini, (factor) => mini.zoom(factor));
   // The wheel zooms about the pointer, the buttons and keys about oneself.
   zoomable(chart, (factor, e) => (e ? chart.zoom(factor, e.offsetX / chart.canvas.clientWidth - 0.5, (e.offsetY - chart.canvas.clientHeight / 2) / chart.canvas.clientWidth) : chart.zoomTo(factor, self())));
@@ -335,10 +375,61 @@ function charted() {
   }, true);
 }
 
+const STRIKES: Record<How, string> = { missile: "a missile strike on", bomb: "a bomb strike on", drone: "a drone strike on", jet: "a jet crashed into" };
+/** Say on the screen what oil costs, and why it went up. */
+function trade(now: number, how?: How, by = "") {
+  $("oil").hidden = false;
+  $("oil").querySelector("b")!.textContent = `$${now}`;
+  if (how) {
+    const box = $("bulletin"),
+      [what, why] = [...box.children];
+    what.textContent = `Oil prices: $${price} → $${now} (+$${now - price})`;
+    why.textContent = `Oil prices have gone up after ${STRIKES[how]} an oil tanker in the Strait of Hormuz${by && `, by ${by}`}.`;
+    box.hidden = true;
+    void box.offsetWidth; // it slides in again for each tanker
+    box.hidden = false;
+    clearTimeout(told);
+    told = window.setTimeout(() => (box.hidden = true), 9000);
+  }
+  price = now;
+}
+let told = 0;
+/** What happens to the tankers of Hormuz Sim, here and on the server. */
+function supply(ships: Tankers) {
+  document.body.classList.add("tankered");
+  const strike = (ship: Ship, how: How) => {
+    if (!ships.sink(ship.id, performance.now())) return;
+    redraw();
+    if (!people.sink(ship.id, how)) trade(price + 2, how);
+  };
+  bombs!.fleet = cockpit.fleet = ships;
+  bombs!.sunk = (ship) => strike(ship, "bomb");
+  cockpit.sunk = strike;
+  missiles = cockpit.missiles = new Missiles(scene, ships, (ship) => strike(ship, "missile"), (at) => {
+    bombs!.hit(at, performance.now());
+    people.strike(at);
+  });
+  people.sunk = (id, how, now, by) => {
+    ships.sink(id, performance.now()); // one's own has gone off already
+    trade(now, how, by);
+    redraw();
+  };
+  people.oil = (now, sunk) => {
+    for (const [id, ago] of sunk) ships.sink(id, performance.now() - ago);
+    trade(now);
+    redraw();
+  };
+  trade(price);
+}
+
 /** The hangar's aircraft fly over the detailed cities. The map's own camera waits meanwhile. */
 function fleet() {
-  const world = { half: half(), ground: (x: number, y: number) => scene.height(x, y), parts: (x: number, y: number) => scene.over(x, y), water: (x: number, y: number) => scene.wet(x, y) };
-  const begin = () => ({ place: [goal.target[0], goal.target[1]] as [number, number], yaw: goal.yaw });
+  if (BIG?.tankers) tankers = new Tankers(scene, (metres) => cockpit.sound.blast(metres));
+  const world = { half: half(), ground: (x: number, y: number) => scene.height(x, y), parts: (x: number, y: number) => (tankers ? [...scene.over(x, y), ...tankers.over(x, y)] : scene.over(x, y)), water: (x: number, y: number) => scene.wet(x, y) };
+  const begin = (hovers: boolean) => {
+    const { at, heading } = BIG?.spawn ?? {};
+    return at && !hovers ? { place: scene.area.place(...at), yaw: (heading! * Math.PI) / 180 } : { place: [goal.target[0], goal.target[1]] as [number, number], yaw: goal.yaw };
+  };
   cockpit = new Cockpit(scene, world, COURSES[AREA], begin, () => {
     const { flight } = cockpit;
     const flying = !$("flight").hidden;
@@ -359,17 +450,18 @@ function fleet() {
   const landmark = (name: string) => spot(...LANDMARKS.find((l) => l.name === name)!.at);
   people = new People(scene, world, AREA, landmark, (p, distance) => visit({ target: p, yaw: goal.yaw, pitch: 0.3, distance }));
   cockpit.others = () => [...people.pilots.values()].flatMap((pilot) => pilot.flight ?? []);
-  if (FLORIDA) {
+  if (BIG?.bombs) {
     const falls = (bombs = cockpit.bombs = new Bombs(scene, world, (at) => people.strike(at), (metres) => cockpit.sound.boom(metres)));
     people.struck = (at, ago) => {
       falls.hit(at, performance.now() - ago);
       redraw();
     };
   }
-  assist(scene, world, cockpit, () => [view.target[0], view.target[1]], FLORIDA);
+  if (tankers) supply(tankers);
+  assist(scene, world, cockpit, () => [view.target[0], view.target[1]]);
   const inside = window !== top;
   for (const signIn of [$<HTMLAnchorElement>("sign-in"), $<HTMLAnchorElement>("enlist-link")]) {
-    signIn.href = "../sign-in.html?next=" + encodeURIComponent(inside ? (FLORIDA ? "live/#florida-sim" : "live/#kestrelbeam") : "live/beam.html" + location.search);
+    signIn.href = "../sign-in.html?next=" + encodeURIComponent(inside ? "live/#" + (BIG?.tab ?? "kestrelbeam") : "live/beam.html" + location.search);
     if (inside) signIn.target = "_top";
   }
   setInterval(idle, 100);
@@ -445,7 +537,7 @@ function listen() {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = name;
-    button.onclick = () => visit(place);
+    button.onclick = () => visit(name === "Shipping Lanes" ? abeam(place) : place);
     $("places").append(button);
   }
   // On a small screen the instructions wait until they are asked for.
@@ -458,7 +550,7 @@ function listen() {
     });
   }
   $("guide").hidden = false;
-  $("where").textContent = `${FLORIDA ? "Miami to Havana" : AREAS[AREA].name}, ${scene.area.meta.size.map((v) => v / 1000).join(" × ")} km`;
+  $("where").textContent = `${BIG?.reach ?? AREAS[AREA].name}, ${scene.area.meta.size.map((v) => v / 1000).join(" × ")} km`;
   // The other area opens in a fresh page, which frees this one's graphics memory.
   for (const [key, { name }] of Object.entries(AREAS)) $("area").append(new Option(name, key, false, key === AREA));
   $("area").onchange = () => location.replace("?area=" + $<HTMLSelectElement>("area").value);
@@ -472,6 +564,8 @@ function listen() {
       redraw();
     };
   new ResizeObserver(resize).observe(canvas);
+  // The K stands beside the list of pilots, however wide the names make it.
+  new ResizeObserver(() => $("people").parentElement!.style.setProperty("--people", `${$("people").offsetWidth ? $("people").offsetWidth + 8 : 0}px`)).observe($("people"));
 }
 
 /** Seconds after which people are let in whatever is still missing. */
@@ -491,13 +585,14 @@ function arrive() {
 }
 
 loading.name(
-  FLORIDA ? "Florida Sim" : "KestrelBeam",
+  BIG?.name ?? "KestrelBeam",
   `assets/beam/${AREA}/whole-small.webp`
 );
-if (FLORIDA) {
-  document.title = "Florida Sim | Fly from Homestead, Florida, to Havana, Cuba";
-  document.querySelector("h1")!.textContent = "Florida Sim";
-  $("sources").hidden = false;
+if (BIG) {
+  document.title = BIG.title;
+  document.querySelector("h1")!.textContent = BIG.name;
+  $("sources-" + AREA).hidden = false;
+  $("sources-usgs").hidden = AREA === "hormuz";
 }
 try {
   const made = new BeamScene(canvas);
@@ -526,6 +621,7 @@ try {
     .then(() => {
       status.hidden = true;
       bombs?.load().catch((error) => console.warn("Flying without bombs", error));
+      Promise.all([tankers?.load(), missiles?.load()]).then(redraw, (error) => console.warn("No tankers", error));
     })
     .catch(() => (status.textContent = "Some of the city did not load. Reload the page to try again."));
 } catch (error) {

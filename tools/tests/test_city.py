@@ -146,9 +146,9 @@ def test_the_list_of_city_files_is_complete_and_true():
     import hashlib
     folder = cities.ASSETS
     listed = dict(reversed(line.split()) for line in (folder / "SHA256SUMS").read_text().splitlines())
-    # build_beam_city.sums omits the two Florida Sim maps, which are bundled with the browser.
+    # build_beam_city.sums omits the maps of Florida Sim and Hormuz Sim, which only the browser reads.
     there = {p.relative_to(folder).as_posix() for p in folder.glob("*/*")
-             if p.parent.name not in {"florida", "florida-around"}}
+             if p.parent.name not in {"florida", "florida-around", "hormuz", "hormuz-around"}}
     assert set(listed) == there
     for name in there:
         content = (folder / name).read_bytes()

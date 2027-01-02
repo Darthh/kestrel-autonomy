@@ -135,7 +135,22 @@ body:not(.hasty) :is(.hasty,#guide .hasty){display:none}
 #aim.marked i{border-radius:0;transform:translate(-50%,-50%) rotate(45deg)}
 #aim.cannot{color:#d0d0d0}
 #aim.cannot i{border-style:dashed}
-body:not(.armed) #guide li.armed{display:none}
+body:not(.armed) #guide li.armed,body:not(.missiled) #guide li.missiled,body:not(.tankered) #guide li.tankers{display:none}
+/* Hormuz Sim: the box round a tanker that closes in until it is locked, what oil costs, and why it went up. */
+#lock{position:absolute;width:0;height:0;color:#ffd08a;font:600 12px/1.3 var(--mono);white-space:nowrap;text-shadow:0 0 3px #000,0 0 2px #000;pointer-events:none}
+#lock i{position:absolute;box-sizing:border-box;width:var(--size);height:calc(var(--size)*.62);min-height:30px;transform:translate(-50%,-50%);--c:currentColor;background:linear-gradient(var(--c) 0 0) 0 0/26% 2px,linear-gradient(var(--c) 0 0) 0 0/2px 32%,linear-gradient(var(--c) 0 0) 100% 0/26% 2px,linear-gradient(var(--c) 0 0) 100% 0/2px 32%,linear-gradient(var(--c) 0 0) 0 100%/26% 2px,linear-gradient(var(--c) 0 0) 0 100%/2px 32%,linear-gradient(var(--c) 0 0) 100% 100%/26% 2px,linear-gradient(var(--c) 0 0) 100% 100%/2px 32%;background-repeat:no-repeat;filter:drop-shadow(0 0 2px #000)}
+#lock span{position:absolute;top:calc(max(var(--size)*.31,15px) + 7px);padding:1px 7px;transform:translateX(-50%);background:#0b0b0cc4}
+#lock.locked{color:#ff4b3a}
+#lock.locked span{background:#ff4b3a;color:#140302;text-shadow:none}
+#fire.go{background:#ff4b3a;border-color:#ff4b3a;color:#140302}
+#oil{position:absolute;z-index:1;top:calc(clamp(16px,2.2vw,34px) + 58px);left:50%;margin:0;padding:3px 10px;transform:translateX(-50%);background:#0b0b0cd9;border:1px solid var(--edge-hi);color:#c9c9cd;font:500 12px/1.4 var(--mono)}
+#oil b{color:#fff;font-weight:600;font-variant-numeric:tabular-nums}
+#bulletin{position:absolute;z-index:3;top:calc(clamp(16px,2.2vw,34px) + 92px);left:50%;display:grid;gap:3px;width:max-content;max-width:min(520px,calc(100vw - 24px));padding:11px 18px;transform:translateX(-50%);background:#0b0b0cf2;border:1px solid var(--accent);color:#e6e6e8;text-align:center;font:400 14px/1.4 var(--sans);animation:bulletin .35s cubic-bezier(.2,.8,.2,1)}
+#bulletin strong{color:#fff;font:600 17px/1.3 var(--sans);font-variant-numeric:tabular-nums}
+#bulletin[hidden]{display:none}
+@keyframes bulletin{from{opacity:0;transform:translate(-50%,-14px)}}
+#bulletin:not([hidden])~#flight #advice{top:max(18%,230px)}
+@media(prefers-reduced-motion:reduce){#bulletin{animation:none}}
 @media(max-width:700px){.armed .deck button{min-width:0;padding:0 3px;font-size:11px}}
 #advice{z-index:2}
 #ghost{z-index:2;transform:translate(-50%,-130%);border-bottom:2px solid #73d9ff}
@@ -235,15 +250,31 @@ kbd{min-width:21px;padding:1px 5px;border:1px solid var(--edge-hi);background:#1
 @media(max-width:380px){
   #controls,#flight .deck{bottom:70px}
 }
-/* The K takes the corner. While its chat is open, that needs the room of the list of pilots and of the horizon. */
-main{--kestrel-top:clamp(12px,2.2vw,34px);--kestrel-right:clamp(12px,2.2vw,34px);--kestrel-below:150px}
-#people{right:calc(clamp(12px,2.2vw,34px) + 52px);max-width:min(300px,calc(100% - 76px))}
+/* The K stands to the left of the list of pilots, whose width beam.ts measures. While its chat is open, that needs the room of the horizon. */
+main{--kestrel-top:clamp(16px,2.2vw,34px);--kestrel-right:calc(clamp(12px,2.2vw,34px) + var(--people,0px));--kestrel-below:150px}
+#people{max-width:min(300px,calc(100% - 76px))}
 .flying main{--kestrel-below:350px}
-main:has(.kestrel-k[aria-expanded=true]) :is(#people,#pfd){display:none}
+main:has(.kestrel-k[aria-expanded=true]) #pfd{display:none}
 @media(max-width:700px){
   main{--kestrel-below:190px}
+  main:has(.kestrel-k[aria-expanded=true]){--kestrel-right:12px}
+  main:has(.kestrel-k[aria-expanded=true]) #people{display:none}
   #compass{right:64px;width:150px}
   h1{font-size:19px} /* beside the list of pilots */
   #people summary{padding-inline:9px}
 }
 @media(max-height:500px){main,.flying main{--kestrel-below:12px}}
+/* A phone has room for what oil costs beside the guide, and for the buttons of Hormuz Sim in two rows. */
+@media(max-width:700px){
+  #oil{top:118px;left:auto;right:12px;transform:none}
+  #bulletin{top:150px;z-index:5;width:calc(100% - 24px)}
+  .tankered #flight .deck{flex-wrap:wrap}
+  .tankered #flight .deck button{flex:1 0 23%;min-height:41px}
+  .tankered #haste{bottom:152px}
+  .tankered .stick{bottom:204px}
+}
+@media(max-height:500px) and (min-width:701px){
+  main{--kestrel-top:12px;--kestrel-right:calc(320px + var(--people,0px))} /* the guide has the corner */
+  #oil{top:112px}
+  #bulletin{top:140px}
+}

@@ -38,7 +38,8 @@ from beam_landmarks import florida
 from build_beam_city import PLANETARY, PX, SEA, SOFTER, TILE
 
 ROOT = city.DEST
-DEST = ROOT / "florida"
+DEST, AROUND = ROOT / "florida", ROOT / "florida-around"
+SIGHTS = florida                # whose PLACES and everything() stand on the map
 ORIGIN = (24.275, -81.365)      # latitude and longitude of the projection's
 EAST = -16000                   # m from there to the middle of the map, which once reached less far west
 WIDE, HIGH = 280000, 336000     # m
@@ -46,9 +47,11 @@ COLS, ROWS = WIDE // TILE, HIGH // TILE
 WIDTHS = np.array((4, 1, 2, 3, 4, 3, 4, 2, 3))  # words of a record in each of city.SECTIONS
 SIDE = 8                        # tiles on each side of the squares that are worked through
 TOP = 4                         # rows of tiles of the first squares that lie north of the map
+WILD = 1024                     # px of the photo of 4 km where nobody lives
 TOGETHER = 2                    # tiles on each side of a detail file: Cloudflare takes 20,000 files for the whole site
 MARGIN = 20000                  # m of sea and land round the map, in one coarse photo
 STEP = 200                      # m between the points of the coarse ground
+META = {}                       # more for site.json
 RIM = 400                       # m between those of the land round the map
 STRAIT = -40000                 # m north of the middle: Florida lies beyond this line, and Cuba on this side
 FEW, MANY, SHARP = 20, 250, 150  # buildings that make a tile worth files of its own, in Florida and in Cuba, and a sharp photo
@@ -58,6 +61,11 @@ HARBOR = (23.112, -82.3535, 23.1475, -82.311)  # south, west, north and east of 
 BOX = (-83.25, 22.45, -79.85, 26.05)
 GOOGLE = "https://storage.googleapis.com/open-buildings-temporal-data/"
 EXTRACTS = ("https://download.geofabrik.de/north-america/us/florida-latest.osm.pbf", "https://download.geofabrik.de/central-america/cuba-latest.osm.pbf")
+# What is Cuban about the ground: the lowest land, how many houses have a pitched roof there and in Florida, one parked car in so many, the share of
+# palms, what lays boats at the docks, how uneven the ground's colour is at 2, 8 and 36 m, and the colours of flat concrete, tar, rust and tiles. build_hormuz.py has its own, as it has for all above.
+TINT = None                     # the colours of all roofs by their outlines and the satellite's picture, where that can tell them
+LOW, PITCHED, CARS, PALMS, BERTHS, ROUGH = 0.3, (0.1, 0.72), 4, 0.3, None, (7.0, 9.0, 6.0)
+ROOFS = [(178, 174, 166), (156, 152, 146), (196, 192, 184), (134, 130, 126), (168, 156, 140), (186, 178, 160), (150, 104, 82), (166, 116, 90), (142, 134, 128), (204, 202, 198)]
 # Bridges that rise for boats: where, how high the road runs there and what the map's data does not say, in metres.
 HUMPS = [(24.7000, -81.1690, 21.5), (25.1846, -80.3893, 21.5), (25.2885, -80.3790, 21.5), (24.8385, -80.7760, 21.5), (24.6605, -81.4340, 14.0),
          (24.6563, -81.2830, 9.0), (24.9530, -80.5880, 9.0), (24.8060, -80.8500, 7.0)]
@@ -216,7 +224,7 @@ def kinds(cache):
         found[there] = np.maximum(found[there], houses[there] >= few)
     for x, y in runways(cache):  # people land there
         found[int((HIGH / 2 - y) // TILE), int((x + WIDE / 2) // TILE)] = 2 if y > STRAIT else 1
-    for name, lat, lon, _ in florida.PLACES:
+    for name, lat, lon, _ in SIGHTS.PLACES:
         x, y = place(lat, lon)
         found[int((HIGH / 2 - y) // TILE), int((x + WIDE / 2) // TILE)] = 2
     # What lies between gets a share in the coarser photos: all of Florida's land, and Cuba's near the coast and the towns.
@@ -540,7 +548,7 @@ def relief(cache, square):
     else:
         dem = city.elevation((-size / 2, -size / 2, size / 2, size / 2), (n, n)).astype(np.float32)
     water = cv2.resize(np.array(city.raster("water")), (n, n), interpolation=cv2.INTER_AREA)
-    dem = np.where((water > 0) & (dem < 4), 0, np.maximum(dem, 0.3)).astype(np.float32)
+    dem = np.where((water > 0) & (dem < 4), 0, np.maximum(dem, LOW)).astype(np.float32)
     city.raster("dem", new=True)[:] = dem
     city.raster("ground", new=True)[:] = cv2.resize(dem, (size, size), interpolation=cv2.INTER_LINEAR)
     (city.CACHE / "ground.done").touch()
@@ -689,7 +697,7 @@ def paint(cache, square):
     shore = np.minimum(cv2.distanceTransform((wet == 0).astype(np.uint8), cv2.DIST_L2, 5), 1e6)[:, :, None] * (SIDE * TILE / half)
     picture -= dry * np.clip((55 - shore) / 25, 0, 1) * np.maximum(picture - np.array([150, 144, 134], np.float32), 0)
     # Grass, soil and gardens are not smooth.
-    for cells, strength in ((size // 4, 7.0), (size // 14, 9.0), (size // 60, 6.0)):
+    for cells, strength in zip((size // 4, size // 14, size // 60), ROUGH):
         picture += cv2.resize(rng.normal(0, strength, (cells, cells)).astype(np.float32), (half, half), interpolation=cv2.INTER_CUBIC)[:, :, None] * dry
     picture = cv2.resize(np.clip(picture, 1, 255).astype(np.uint8), (size, size), interpolation=cv2.INTER_LINEAR)
     segments = [(r, city.ROADS.get(r["class"], 5 if r["class"] in ("service", "track") else 0)) for r in city.overture("segment") if r["subtype"] == "road" and not detail.hidden(r)]
@@ -702,12 +710,11 @@ def paint(cache, square):
             for line in shapely.get_parts(r["shape"]):
                 if line.geom_type == "LineString":
                     cv2.polylines(picture, [spot(line.coords)], False, colour, max(1, round((wide + wider) * k)), cv2.LINE_AA, 4)
-    # Flat concrete, tar, rust and tiles.
-    roofs = np.array([(178, 174, 166), (156, 152, 146), (196, 192, 184), (134, 130, 126), (168, 156, 140), (186, 178, 160), (150, 104, 82), (166, 116, 90), (142, 134, 128), (204, 202, 198)], float)
+    roofs = np.array(ROOFS, float)
     houses = [part for r in city.overture("building") for part in shapely.get_parts(r["shape"]) if part.geom_type == "Polygon"]
-    shift = np.array([-1.6, -1.9])
+    shift, tints = np.array([-1.6, -1.9]), TINT(houses, part) if TINT else None
     for dark, some in ((True, houses), (False, houses)):
-        for part in some:
+        for n, part in enumerate(some):
             ring = np.asarray(part.exterior.coords)
             if ring.max() < 0 or ring.min() > SIDE * TILE:
                 continue
@@ -715,7 +722,8 @@ def paint(cache, square):
                 cv2.fillPoly(picture, [spot(ring + shift)], (74, 74, 72), cv2.LINE_AA, 4)
             else:
                 pick = int(abs(ring[0, 0] * 31 + ring[0, 1] * 17)) % 97
-                cv2.fillPoly(picture, [spot(ring)], tuple(float(v) for v in roofs[pick % len(roofs)] * (0.9 + 0.2 * (pick / 97))), cv2.LINE_AA, 4)
+                colour = roofs[pick % len(roofs)] if tints is None else tints[n]
+                cv2.fillPoly(picture, [spot(ring)], tuple(float(v) for v in colour * (0.9 + 0.2 * (pick / 97))), cv2.LINE_AA, 4)
     return picture
 
 
@@ -816,18 +824,18 @@ def build(cache, square, pictures=True):
 
     def buildings():
         tall(city.overture("building"), cache, square)
-        return roofed(usual["buildings"](), 0.1 if here else 0.72)
+        return roofed(usual["buildings"](), PITCHED[not here])
 
     def trees(block):
         if here:
             first = block[0].start == 0 and block[1].start == 0
-            return palms(canopies(cache, square, np.array(city.raster("photo"))), 0.3, 5) if first else np.zeros((0, 4))
+            return palms(canopies(cache, square, np.array(city.raster("photo"))), PALMS, 5) if first else np.zeros((0, 4))
         return palms(usual["trees"](block), 0.3, block[0].start + block[1].start)
     nothing = lambda *_: []
     city.buildings, city.trees = buildings, trees
-    city.boats, city.berths = (nothing, nothing) if here else (usual["boats"], usual["berths"])
-    city.parked_cars = lambda *what: usual["parked_cars"](*what)[::4] if here else usual["parked_cars"](*what)
-    _, models = city.assemble(dest, florida.everything)
+    city.boats, city.berths = (nothing, BERTHS or nothing) if here else (usual["boats"], usual["berths"])
+    city.parked_cars = lambda *what: usual["parked_cars"](*what)[::CARS] if here else usual["parked_cars"](*what)
+    _, models = city.assemble(dest, SIGHTS.everything)
     if not here:
         city.washed(city.raster("photo"), models)
     with open(folder / "models.pkl", "wb") as file:
@@ -898,6 +906,10 @@ def dress(cache, chosen):
         print(f"{sum(pool.map(dressed, itertools.repeat(cache), chosen))} balconies, porches, tanks and the like", flush=True)
 
 
+def store(ground):
+    ground.astype("<i2").tofile(DEST / "height.i16")
+
+
 def merge(cache):
     """The squares' files under their names on the whole map, and city.bin, landmarks.bin and site.json from all of them."""
     found, out = kinds(cache), cache / "out"
@@ -930,12 +942,13 @@ def merge(cache):
         west, north = corner(square)
         moved = [m.moved(west + SIDE * TILE / 2, north - SIDE * TILE / 2) for m in pickle.loads((cache / name / "models.pkl").read_bytes())]
         models += [m for m in moved if abs(m.middle()[1]) < HIGH / 2]
+    models += getattr(SIGHTS, "adrift", lambda place: ())(place)  # ships far from any square
     (DEST / "city.bin").write_bytes(zlib.compress(np.uint32(len(heads)).tobytes() + np.array(heads, "<u4").tobytes() + b"".join(bodies), 9))
     (DEST / "landmarks.bin").write_bytes(beam_landmarks.kit.pack(models))
     ground = coarse(cache)
-    ground.astype("<i2").tofile(DEST / "height.i16")
+    store(ground)
     (lon,), (lat,) = city.convert(around(0, 0), [0], [0], "EPSG:4326")
-    meta = dict(base=[round(lat, 9), round(lon, 9)], meridian=ORIGIN[1], size=[WIDE, HIGH], up=0, minM=low, maxM=max(high, int(ground.max() // 10 + 1)), step=STEP, together=TOGETHER, kinds=["".join(map(str, row)) for row in found])
+    meta = dict(base=[round(lat, 9), round(lon, 9)], meridian=ORIGIN[1], size=[WIDE, HIGH], up=0, minM=low, maxM=max(high, int(ground.max() // 10 + 1)), step=STEP, **META, together=TOGETHER, kinds=["".join(map(str, row)) for row in found])
     (DEST / "site.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(f"{len(heads)} parts of the skyline, {len(models)} models, tiles {np.bincount(found.ravel())}")
 
@@ -944,21 +957,26 @@ MARINE = "https://geo.vliz.be/geoserver/MarineRegions/wfs"
 WATERS = ("United States", "Cuba", "Bahamas")
 
 
+def layer(name):
+    """One layer of the Flanders Marine Institute's Maritime Boundaries Geodatabase over the map: what each shape is, and it in metres."""
+    rows = ask(MARINE, params=dict(service="WFS", version="1.0.0", request="GetFeature", typeName="MarineRegions:" + name, outputFormat="application/json",
+                                   bbox=f"{BOX[0]},{BOX[1]},{BOX[2]},{BOX[3]}")).json()["features"]
+    near, whole = shapely.box(*BOX), shapely.box(-WIDE / 2, -HIGH / 2, WIDE / 2, HIGH / 2)
+    for row in rows:
+        shape = shapely.intersection(shapely.make_valid(shapely.geometry.shape(row["geometry"])), near)
+        shape = shapely.transform(shapely.segmentize(shape, 0.02), lambda p: np.column_stack(city.convert("EPSG:4326", p[:, 0], p[:, 1], around(0, 0))))
+        yield row["properties"], shapely.simplify(shapely.intersection(shapely.make_valid(shape), whole), 40)
+
+
+def rings(shape):
+    """Its outlines and the larger holes in them, as borders.json has them."""
+    parts = [p for p in shapely.get_parts(shape) if p.geom_type == "Polygon" and p.area > 1e6]
+    return [np.rint(np.asarray(r.coords)[:-1]).astype(int).ravel().tolist() for p in parts for r in (p.exterior, *(i for i in p.interiors if shapely.Polygon(i).area > 2e7))]
+
+
 def borders():
     """borders.json: the waters of each country to 12 nautical miles off its coast, the international waters beyond them, and the agreed lines
-    between the countries, in metres on the map. From the Flanders Marine Institute's Maritime Boundaries Geodatabase."""
-    def layer(name):
-        rows = ask(MARINE, params=dict(service="WFS", version="1.0.0", request="GetFeature", typeName="MarineRegions:" + name, outputFormat="application/json",
-                                       bbox=f"{BOX[0]},{BOX[1]},{BOX[2]},{BOX[3]}")).json()["features"]
-        near, whole = shapely.box(*BOX), shapely.box(-WIDE / 2, -HIGH / 2, WIDE / 2, HIGH / 2)
-        for row in rows:
-            shape = shapely.intersection(shapely.make_valid(shapely.geometry.shape(row["geometry"])), near)
-            shape = shapely.transform(shapely.segmentize(shape, 0.02), lambda p: np.column_stack(city.convert("EPSG:4326", p[:, 0], p[:, 1], around(0, 0))))
-            yield row["properties"], shapely.simplify(shapely.intersection(shapely.make_valid(shape), whole), 40)
-
-    def rings(shape):
-        parts = [p for p in shapely.get_parts(shape) if p.geom_type == "Polygon" and p.area > 1e6]
-        return [np.rint(np.asarray(r.coords)[:-1]).astype(int).ravel().tolist() for p in parts for r in (p.exterior, *(i for i in p.interiors if shapely.Polygon(i).area > 2e7))]
+    between the countries, in metres on the map."""
     near = {row["territory1"]: shape for row, shape in layer("eez_12nm") if row["territory1"] in WATERS}
     zone = {row["territory1"]: shape for row, shape in layer("eez") if row["territory1"] in WATERS}
     lines = [(row, part) for row, shape in layer("eez_boundaries") if row["territory2"] in WATERS for part in shapely.get_parts(shapely.line_merge(shape))]
@@ -981,7 +999,8 @@ def coarse(cache):
     north = int((HIGH / 2 - STRAIT) // STEP)
     found = np.zeros((rows, cols), np.float32)
     city.CACHE = cache
-    found[:north] = city.elevation((-WIDE / 2 - STEP / 2, HIGH / 2 - (north - 0.5) * STEP, WIDE / 2 + STEP / 2, HIGH / 2 + STEP / 2), (cols, north))
+    if north:
+        found[:north] = city.elevation((-WIDE / 2 - STEP / 2, HIGH / 2 - (north - 0.5) * STEP, WIDE / 2 + STEP / 2, HIGH / 2 + STEP / 2), (cols, north))
     south = y[:, 0] < CUBA[3]
     found[south] = cuban_heights(cache, x[south], y[south])
     for square in squares(cache):  # where a tile brings ground of its own, both agree
@@ -991,7 +1010,7 @@ def coarse(cache):
         found[here, square[1] * n:(square[1] + 1) * n] = ground[::STEP, ::STEP][here.start - top:here.stop - top]
     mask = sea(cache)
     at = np.clip((HIGH / 2 - y) // 20, 0, len(mask) - 1).astype(int), np.clip((x + WIDE / 2) // 20, 0, mask.shape[1] - 1).astype(int)
-    found = np.where((mask[at] > 0) & (found < 4), 0, np.maximum(found, 0.3))
+    found = np.where((mask[at] > 0) & (found < 4), 0, np.maximum(found, LOW))
     return np.rint(found * 10).astype(np.int16)
 
 
@@ -1018,14 +1037,17 @@ def photos_of_fours(cache):
             x, y = np.meshgrid(*[((np.arange(1024) + 0.5) * 400 / 1024 - 0.5).astype(np.float32)] * 2)
             picture = toned(cache, cv2.remap(np.array(space[y0:y0 + 400, x0:x0 + 400]), x, y, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE), water)
             grey = picture.mean(axis=2, keepdims=True)
-            picture += (1 - water[:, :, None]) * (0.25 * (grey - picture) - 0.35 * np.maximum(grey - 170, 0)) + np.random.default_rng(row * 100 + col).normal(0, 3, (1024, 1024, 1))
+            picture += (1 - water[:, :, None]) * (0.25 * (grey - picture) - 0.35 * np.maximum(grey - 170, 0)) + np.random.default_rng(row * 100 + col).normal(0, 3 if WILD == 1024 else 1, (1024, 1024, 1))
             # Where a tile has a photo of its own, the same shows from afar.
             for r, c in np.ndindex(4, 4):
                 at = 4 * row + r, 4 * col + c
                 if found[at] in (1, 2):
                     own = np.asarray(Image.open(DEST / f"far-{digits(*at)}.avif").convert("RGB").resize((256, 256), Image.Resampling.BOX))
                     picture[r * 256:(r + 1) * 256, c * 256:(c + 1) * 256] = own
-        Image.fromarray(np.clip(picture, 0, 255).astype(np.uint8)).save(DEST / f"mid-{digits(row, col)}.avif", quality=48, speed=5, max_threads=1)
+        image = Image.fromarray(np.clip(picture, 0, 255).astype(np.uint8))
+        if WILD < 1024 and not np.isin(found[4 * row:4 * row + 4, 4 * col:4 * col + 4], (1, 2)).any():
+            image = image.resize((WILD, WILD), Image.Resampling.LANCZOS)
+        image.save(DEST / f"mid-{digits(row, col)}.avif", quality=48, speed=5, max_threads=1)
     with ThreadPoolExecutor(16) as pool:
         list(pool.map(four, [(int(r), int(c)) for r, c in np.argwhere(fours(found))]))
 
@@ -1045,7 +1067,7 @@ def photos_from_afar(cache):
     inner.resize((COLS * 16, ROWS * 16), Image.Resampling.LANCZOS).save(DEST / "whole.webp", quality=82, method=6)
     inner.resize((COLS * 4, ROWS * 4), Image.Resampling.LANCZOS).save(DEST / "whole-small.webp", quality=74, method=6)
     Image.fromarray(np.rint(cv2.resize(mask * 255.0, (WIDE // 80, HIGH // 80), interpolation=cv2.INTER_AREA)).astype(np.uint8)).save(DEST / "water.png", optimize=True)
-    rim = ROOT / "florida-around"
+    rim = AROUND
     rim.mkdir(exist_ok=True)
     whole.resize((whole.width // 3, whole.height // 3), Image.Resampling.LANCZOS).save(rim / "photo.webp", quality=78, method=6)
     whole.resize((whole.width // 12, whole.height // 12), Image.Resampling.LANCZOS).save(rim / "photo-small.webp", quality=74, method=6)
@@ -1056,7 +1078,16 @@ def photos_from_afar(cache):
     (rim / "site.json").write_text(json.dumps(dict(size=[width, height], step=RIM)) + "\n", encoding="utf-8", newline="\n")
 
 
-def main():
+def fetch(cache):
+    overture(cache)
+    streetmap(cache)
+    with ThreadPoolExecutor(2) as pool:
+        jobs = [pool.submit(photographs, cache), pool.submit(lambda: (overview(cache), cuba(cache)))]
+        [job.result() for job in jobs]
+    tone(cache)
+
+
+def main(fetch=fetch):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cache", type=Path)
     parser.add_argument("stages", nargs="*", choices=["sources", "ground", "squares", "merge", "dress", "pictures", "borders"], help="default: all; merge dresses the towns too")
@@ -1067,12 +1098,7 @@ def main():
     cache, stages = args.cache.resolve(), args.stages or ["sources", "ground", "squares", "merge", "pictures", "borders"]
     DEST.mkdir(parents=True, exist_ok=True)
     if "sources" in stages:
-        overture(cache)
-        streetmap(cache)
-        with ThreadPoolExecutor(2) as pool:
-            jobs = [pool.submit(photographs, cache), pool.submit(lambda: (overview(cache), cuba(cache)))]
-            [job.result() for job in jobs]
-        tone(cache)
+        fetch(cache)
     chosen = [(int(v[:2]), int(v[2:])) for v in args.only] or squares(cache)
     if "ground" in stages:
         cuban_ground(cache)

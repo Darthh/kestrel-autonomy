@@ -1,13 +1,17 @@
 // The controls round a flight over KestrelBeam: the hangar to pick from, keys, sticks and gamepad, the instruments and the race.
-import { aircraftFlag, countries, electric, hangarGroup, loadModels, origins, previewModel, specs } from "./airframes.ts";
+import { aircraftFlag, countries, electric, hangarGroup, loadModels, origins, previewModel, proxy, specs } from "./airframes.ts";
 import type { Autopilot } from "./autopilot.ts";
 import { FlightSound } from "./beam-audio.ts";
-import { load, slung } from "./beam-bombs.ts";
+import { reaches, slung } from "./beam-bombs.ts";
 import type { Bombs } from "./beam-bombs.ts";
+import { LOCKING } from "./beam-missiles.ts";
+import type { Missiles } from "./beam-missiles.ts";
+import type { How, Ship, Tankers } from "./beam-tankers.ts";
 import { sit } from "./beam-cabin.ts";
 import { read } from "./beam-displays.ts";
 import type { Readings } from "./beam-displays.ts";
 import { Chase, Craft, Flight } from "./beam-flight.ts";
+import { LARGE } from "./beam-large.ts";
 import type { Input, World } from "./beam-flight.ts";
 import type { Vec3 } from "./beam-model.ts";
 import { project } from "./beam-labels.ts";
@@ -35,7 +39,7 @@ const KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowLeft
 export class Cockpit {
   declare scene: BeamScene;
   declare world: World;
-  /** Over Florida Sim, where flights can run faster than life. */
+  /** Over a large map, where flights can run faster than life. */
   declare far: boolean;
   declare craft: Craft;
   flight: Flight | null = null;
@@ -49,7 +53,7 @@ export class Cockpit {
   turning = 0;
   /** One of HASTE. */
   haste = 1;
-  declare begin: () => { place: [number, number]; yaw: number };
+  declare begin: (hovers: boolean) => { place: [number, number]; yaw: number };
   declare changed: () => void;
   sound = new FlightSound();
   keys = new Set<string>();
@@ -64,15 +68,19 @@ export class Cockpit {
   declare rings: Rings;
   /** Kestrel at the controls (beam-kestrel.ts). Every flight begins without it. */
   auto: Autopilot | null = null;
-  /** Over Florida Sim, what some jets carry. */
+  /** Over Florida Sim, what some jets carry, and over Hormuz Sim everything that flies. */
   bombs: Bombs | null = null;
+  /** Over Hormuz Sim: what locks on to its tankers, these, and what hitting one does. */
+  missiles: Missiles | null = null;
+  fleet: Tankers | null = null;
+  sunk: (ship: Ship, how: How) => void = () => {};
   /** Everyone else in the air, for the radar. */
   others: () => Flight[] = () => [];
   /** The area from above, for the map in a jet's cockpit. */
   private map: Readings["map"] = null;
   /** The last picture, to tell what a click in it points at. */
   private seen: Shot | null = null;
-  private trigger = false;
+  private triggers = [false, false];
 
   /** `begin` says where a new flight starts, and `changed` runs when one starts or ends. */
   constructor(scene: BeamScene, world: World, courses: Course[], begin: Cockpit["begin"], changed: () => void) {
@@ -98,8 +106,9 @@ export class Cockpit {
     }).observe($("city"));
     $("leave").onclick = () => this.leave();
     $("drop").onclick = () => this.drop();
+    $("fire").onclick = () => this.fire();
     // Across the strait one is in a hurry, and no tank or battery is large enough for every aircraft.
-    this.far = scene.area.name === "florida";
+    this.far = scene.area.name in LARGE;
     $("haste").hidden = !this.far;
     loadModels(() => {}, [this.pick], this.far ? slung : undefined).catch(() => {}); // the hangar opens with it, and asks again if it failed
     document.body.classList.toggle("hasty", this.far);
@@ -243,7 +252,7 @@ export class Cockpit {
     }
     if (!wanted()) return;
     this.course = course;
-    if (!this.flight) this.start = this.begin();
+    if (!this.flight) this.start = this.begin(proxy[id] === "multirotor");
     else this.start = { place: [this.flight.p[0], this.flight.p[1]], yaw: this.flight.yaw };
     this.restart(id);
     this.changed();
@@ -260,6 +269,9 @@ export class Cockpit {
       document.body.classList.toggle("armed", !!this.flight.bombs);
       $("drop").hidden = !this.flight.bombs;
     }
+    this.missiles?.arm(this.flight);
+    document.body.classList.toggle("missiled", !!this.flight.missiles);
+    $("fire").hidden = !this.flight.missiles;
     $("crash").hidden = true;
     this.race = this.rings.race = this.ghost.flight = null;
     if (this.course) this.line(this.course, this.flight);
@@ -269,6 +281,7 @@ export class Cockpit {
     this.look(!!was?.first);
     const { touch } = this;
     if (this.course) this.say("Fly through the orange ring to start the clock");
+    else if (this.missiles) this.say(`Point the nose at an oil tanker to lock on. ${touch ? "Tap Missile or Bomb" : this.flight.missiles ? "F fires a missile · B drops a bomb" : "B drops a bomb"} · or crash into it`, 12);
     else if (this.flight.bombs) this.say(touch ? "Tap a target, then Bomb. Right stick to bank and set the speed" : "Click a target, then B drops a bomb on it. W and S set the speed · A and D bank · Q and E climb and dive", 12);
     else if (this.flight.hovers) this.say(touch ? "Right stick to fly · left stick to climb and turn" : "W A S D to fly · Q and E to climb and descend · ← → to turn");
     else this.say(touch ? "Right stick to bank and set the speed · left stick to climb and dive" : "W and S set the speed · A and D bank · Q and E climb and dive");
@@ -329,14 +342,31 @@ export class Cockpit {
   }
   /** Let a bomb go. */
   drop() {
-    if (!this.bombs || !this.flight || !load(this.flight.id)) return;
-    const why = this.bombs.drop(this.flight, this.flight.size / this.craft.span);
+    if (!this.bombs || !this.flight || this.flight.bombs === undefined) return;
+    const { flight, missiles } = this,
+      ship = missiles?.locked ? this.fleet!.ship(missiles.target) : null,
+      // A tanker that no bomb gets to does not keep one from bombing what lies below.
+      why = this.bombs.drop(flight, flight.size / this.craft.span, ship && !reaches(flight.p, flight.v, ship.p) ? ship : null);
     if (why) this.say(why, 3);
+  }
+  /** Fire a missile at the tanker that it has locked on to. */
+  fire() {
+    if (!this.missiles || !this.flight) return;
+    const why = this.missiles.fire(this.flight, this.flight.size / this.craft.span);
+    if (why) this.say(why, 3);
+    else this.sound.launch();
   }
   /** Mark the target at a point of the picture, from 0 to 1 across and down. A click on the old mark or into the sky takes it away. */
   point(u: number, v: number) {
     const { bombs, seen, flight } = this;
-    if (!bombs || !seen || !flight?.bombs || flight.crashed) return;
+    if (!bombs || !seen || !flight || flight.crashed) return;
+    if (this.missiles) {
+      // A click near a tanker locks on to her.
+      const [near] = this.fleet!.ships.map((ship) => ({ id: ship.id, at: project(seen, [ship.p[0], ship.p[1], 10]) })).filter(({ at }) => at.z > 1)
+        .map(({ id, at }) => ({ id, off: Math.hypot(at.u - u, (at.v - v) * 0.6) - Math.min(0.1, (130 * seen.lens[0]) / 2 / at.z) })).sort((a, b) => a.off - b.off);
+      if (near && near.off < 0.02) return this.missiles.pick(near.id);
+    }
+    if (!flight.bombs) return;
     if (bombs.mark) {
       const old = project(seen, bombs.mark);
       if (old.z > 1 && Math.hypot(old.u - u, (old.v - v) * 0.6) < 0.02) return void (bombs.mark = null);
@@ -351,7 +381,7 @@ export class Cockpit {
     const { bombs, flight } = this;
     if (!bombs || !flight) return;
     $("aim").hidden = true;
-    if (flight.crashed || !load(flight.id)) return;
+    if (flight.crashed || flight.bombs === undefined) return;
     const left = flight.bombs ? String(flight.bombs) : `${Math.ceil(bombs.wait)} s`;
     if ($("bombs").textContent !== left) $("bombs").textContent = left;
     if (flight.landed) return;
@@ -370,8 +400,44 @@ export class Cockpit {
     const text = `${far < 1000 ? `${Math.round(far / 10) * 10} m` : `${(far / 1000).toFixed(1)} km`}${why ? ` · ${why}` : ""}${soon ? ` · hits in ${Math.ceil(soon)} s` : ""}`;
     if (tag.lastElementChild!.textContent !== text) tag.lastElementChild!.textContent = text;
   }
+  /** The box round the tanker that the seeker looks at, and how near the lock is. */
+  private lock(shot: Shot, dt: number) {
+    const { missiles, fleet, flight, sound } = this;
+    if (!missiles || !flight) return;
+    missiles.seek(flight, dt);
+    const ship = fleet!.ship(missiles.target),
+      tag = $("lock");
+    sound.seeker(!ship ? "" : missiles.locked ? "locked" : "locking", missiles.held / LOCKING);
+    const nearest = missiles.flying.map(({ p, v }) => {
+      const way = p.map((c, i) => c - shot.eye[i]),
+        far = Math.hypot(...way);
+      return { far, away: way.reduce((sum, c, i) => sum + (c / (far || 1)) * v[i], 0) };
+    }).sort((a, b) => a.far - b.far)[0];
+    sound.roar(nearest?.far ?? Infinity, nearest?.away ?? 0);
+    const left = flight.missiles ? String(flight.missiles) : `${Math.ceil(missiles.wait)} s`;
+    if ($("missiles").textContent !== left) $("missiles").textContent = left;
+    $("fire").classList.toggle("go", missiles.locked && !!flight.missiles);
+    tag.hidden = true;
+    if (!ship) return;
+    const at: Vec3 = [ship.p[0], ship.p[1], 12],
+      { u, v, z } = project(shot, at);
+    if (z < 1 || u < 0 || u > 1 || v < 0 || v > 1) return;
+    const far = Math.hypot(...at.map((c, i) => c - flight.p[i])),
+      inbound = missiles.flying.filter(({ target }) => target === ship.id).map(({ p, v: speed, top }) => Math.hypot(...p.map((c, i) => c - at[i])) / Math.max(0.8 * top, Math.hypot(...speed))),
+      // As wide as the ship looks, and never too small to see.
+      size = Math.round(Math.max(34, Math.min(260, (190 * shot.lens[0] * $("city").clientWidth) / 2 / z)) * (missiles.locked ? 1 : 1.9 - (0.9 * missiles.held) / LOCKING));
+    tag.hidden = false;
+    tag.classList.toggle("locked", missiles.locked);
+    Object.assign(tag.style, { left: `${(u * 100).toFixed(2)}%`, top: `${(v * 100).toFixed(2)}%` });
+    tag.style.setProperty("--size", `${size}px`);
+    const text = `${missiles.locked ? "LOCKED" : "LOCKING"} · ${(far / 1000).toFixed(1)} km${inbound.length ? ` · hits in ${Math.ceil(Math.min(...inbound))} s` : ""}`;
+    if (tag.lastElementChild!.textContent !== text) tag.lastElementChild!.textContent = text;
+  }
   leave() {
     this.sound.stop();
+    $("lock").hidden = true;
+    document.body.classList.remove("missiled");
+    if (this.missiles) this.missiles.target = null;
     this.hurry(1);
     if (this.bombs) {
       this.bombs.mark = null;
@@ -401,6 +467,7 @@ export class Cockpit {
     else if (e.code === "KeyC") this.look();
     else if (e.code === "KeyR") this.restart();
     else if (e.code === "KeyB") this.drop();
+    else if (e.code === "KeyF" && this.missiles) this.fire();
     else if (e.code === "KeyH") this.choose();
     else if (this.far && /^Digit[1-5]$/.test(e.code)) this.hurry(HASTE[Number(e.code[5]) - 1]);
     else if (e.code === "Escape") this.leave();
@@ -467,6 +534,13 @@ export class Cockpit {
     const empty = electric.has(flight.id) ? "Battery empty" : "Out of fuel";
     if (flying && !flight.crashed && flight.landed && !flight.fuel && flight.speed < 0.5) flight.lose(empty, false);
     if (flying && flight.crashed) {
+      const [x, y, z] = flight.p,
+        // It stops a step short of what it hits.
+        hit = this.fleet?.at(x, y, z - 8) ?? this.fleet?.at(x + 4 * Math.sin(flight.yaw), y + 4 * Math.cos(flight.yaw), z - 8);
+      if (hit) {
+        flight.why = "You hit an oil tanker";
+        this.sunk(hit, flight.jet ? "jet" : "drone");
+      }
       this.hurry(1);
       $("crash").hidden = false;
       $("advice").hidden = true;
@@ -485,9 +559,13 @@ export class Cockpit {
     const shot = (this.seen = this.chase!.shot(flight, aspect, dt));
     this.score(shot, dt);
     this.target(shot);
-    const pressed = !![...(navigator.getGamepads?.() ?? [])].find((g) => g?.mapping === "standard")?.buttons[0]?.pressed;
-    if (pressed && !this.trigger) this.drop();
-    this.trigger = pressed;
+    this.lock(shot, dt);
+    const pad = [...(navigator.getGamepads?.() ?? [])].find((g) => g?.mapping === "standard");
+    [() => this.drop(), () => this.fire()].forEach((act, i) => {
+      const pressed = !!pad?.buttons[i]?.pressed;
+      if (pressed && !this.triggers[i]) act();
+      this.triggers[i] = pressed;
+    });
     // The line lies on the horizon, wherever the nose points.
     const { forward, right, up, lens } = shot;
     if (this.chase!.first && !shot.seated)

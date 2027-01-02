@@ -14,7 +14,7 @@ const LANES = 22,
 /** Pixels a side of a tile's picture of its roads. */
 const PX = 1024;
 /** Metres within which each kind of thing shows. Boats and pylons, which are not named here, show wherever a tile is loaded. */
-const REACH: Record<string, number> = { hydrant: 220, busstop: 320, stop: 380, lamp: 700, mast: 950, signal5: 800, signal8: 800, signal11: 800, signal14: 800, pole: 1000, skiff: 1100, balcony: 480, balcony2: 480, arcade: 700, awning: 500, awning2: 500, watertank: 900, cistern: 800, stairhut: 1200, laundry: 420, rooftop: 900, condenser: 220, windowunit: 260, porch: 700, picket: 300, mailbox: 160, wheeliebin: 200, dumpster: 400, seat: 220, shrub: 380, shrub2: 380, flowers: 380 };
+const REACH: Record<string, number> = { hydrant: 220, busstop: 320, stop: 380, lamp: 700, mast: 950, signal5: 800, signal8: 800, signal11: 800, signal14: 800, pole: 1000, skiff: 1100, balcony: 480, balcony2: 480, arcade: 700, awning: 500, awning2: 500, watertank: 900, cistern: 800, stairhut: 1200, laundry: 420, rooftop: 900, condenser: 220, windowunit: 260, porch: 700, picket: 300, gardenwall: 420, gateway: 420, carshade: 500, dish: 260, mailbox: 160, wheeliebin: 200, dumpster: 400, seat: 220, shrub: 380, shrub2: 380, flowers: 380 };
 /** Rows of the materials table (tools/beam_landmarks/kit.py). */
 export const CONCRETE = 4,
   STEEL = 8;
@@ -129,7 +129,7 @@ export class Near {
     gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[1]);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-    for (const [slot, size, type, normalized, offset] of [[0, 3, gl.FLOAT, false, 0], [1, 3, gl.BYTE, true, 12], [2, 2, gl.SHORT, false, 16], [3, 1, gl.UNSIGNED_BYTE, false, 20]] as [number, number, GLenum, boolean, number][]) {
+    for (const [slot, size, type, normalized, offset] of [[0, 3, gl.FLOAT, false, 0], [1, 3, gl.BYTE, true, 12], [2, 2, gl.SHORT, false, 16], [3, 1, gl.UNSIGNED_SHORT, false, 20]] as [number, number, GLenum, boolean, number][]) {
       gl.enableVertexAttribArray(slot);
       gl.vertexAttribPointer(slot, size, type, normalized, MARK_STRIDE, offset);
     }

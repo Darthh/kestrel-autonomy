@@ -169,7 +169,7 @@ test("the film stays on the poster for reduced motion or data saver and otherwis
 test("the Simulators dropdown leads to every simulator, and the footer has them too for a page without scripts", () => {
   const [, list] = pages[0].match(/<button[^>]*aria-controls="simulatorList"[\s\S]*?<div id="simulatorList" hidden>([\s\S]*?)<\/div>/)!;
   const links = list.match(/<a .*<\/a>/g)!;
-  assert.deepEqual(links.map((link) => link.match(/>(.*)</)![1]), ["V-BAT Sim", "Florida Sim", "Ukraine Sim", "Monte Carlo", "KestrelBeam", "KestrelNav", "Flight Lab"]);
+  assert.deepEqual(links.map((link) => link.match(/>(.*)</)![1]), ["V-BAT Sim", "Florida Sim", "Hormuz Sim", "Ukraine Sim", "Monte Carlo", "KestrelBeam", "KestrelNav", "Flight Lab"]);
   const footer = pages[0].slice(pages[0].indexOf("<footer"));
   for (const link of links) assert.ok(footer.includes(link), link);
 });

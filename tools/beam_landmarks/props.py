@@ -472,3 +472,55 @@ def shrub(leaves, flowers=0):
 
 
 PROPS["shrub"], PROPS["shrub2"], PROPS["flowers"] = shrub("bush"), shrub("bushdark"), shrub("bush", 22)
+
+
+@prop
+def gardenwall(m):
+    """3 m of the wall round a villa along y, looking to +x, with a pier and its cap."""
+    m.box(-0.12, 0.12, -1.5, 1.5, 0, 1.9, "stucco")
+    m.box(-0.18, 0.18, -1.5, 1.5, 1.9, 2.02, "pale")
+    m.box(-0.2, 0.2, 1.25, 1.65, 0, 2.3, "stucco2")
+    m.box(-0.27, 0.27, 1.18, 1.72, 2.3, 2.42, "pale")
+    with m.detail(1):
+        for y in (-0.95, 0.0):  # panels of pierced stone
+            m.box(0.12, 0.15, y - 0.36, y + 0.36, 0.55, 1.6, "stucco2")
+            for k in range(3):
+                m.box(0.14, 0.17, y - 0.3 + 0.24 * k, y - 0.18 + 0.24 * k, 0.65, 1.5, "dark")
+
+
+@prop
+def gateway(m):
+    """The gate of a villa, 4.4 m wide, looking to +x: two piers, a beam over them and leaves of metal."""
+    for y in (-2.0, 2.0):
+        m.box(-0.28, 0.28, y - 0.28, y + 0.28, 0, 2.9, "stucco")
+        m.box(-0.36, 0.36, y - 0.36, y + 0.36, 2.9, 3.05, "pale")
+        with m.detail(1):
+            m.lathe([(0.01, 3.05), (0.16, 3.2), (0.01, 3.4)], "lamp", 6, 0, y)
+    m.box(-0.05, 0.05, -1.72, 1.72, 0.06, 2.3, "bronze")
+    with m.detail(1):
+        for y in np.linspace(-1.5, 1.5, 9):
+            m.box(0.05, 0.09, y - 0.04, y + 0.04, 0.2, 2.2, "gold")
+
+
+@prop
+def carshade(m):
+    """A shade of stretched cloth over a car, 5.5 m deep to +x."""
+    for y in (-1.5, 1.5):
+        m.beam((-2.4, y, 0), (-2.4, y, 2.6), 0.1, 0.1, "silver")
+        m.beam((-2.4, y, 2.6), (2.5, y, 2.35), 0.08, 0.08, "silver")
+    rows = [[(-2.5 + 1.25 * k, y, 2.66 - 0.06 * k + 0.35 * math.cos(math.pi * y / 3.4) * (1 - 0.12 * k)) for y in np.linspace(-1.7, 1.7, 7)] for k in range(5)]
+    m.loft(rows, "sail", True, closed=False)
+    m.loft([row[::-1] for row in rows], "sail", True, closed=False)
+
+
+@prop
+def dish(m):
+    """A satellite dish on a roof, tilted to the sky."""
+    m.beam((0, 0, 0), (0, 0, 0.8), 0.07, 0.07, "steel")
+    tip = np.array([0.72, 0, 0.69])
+    side, up = np.array([0, 1, 0]), np.array([-0.69, 0, 0.72])
+    at = lambda r, a: tuple(np.array([0.05, 0, 0.95]) + tip * (0.28 * r * r) + (side * math.cos(a) + up * math.sin(a)) * r * 0.62)
+    rings = [[at(r, math.tau * k / 10) for k in range(10)] for r in (0.02, 0.6, 1.0)]
+    m.loft(rings, "pale", True)
+    m.loft([ring[::-1] for ring in rings], "pale", True)
+    m.beam(tuple(np.array([0.05, 0, 0.95])), tuple(np.array([0.05, 0, 0.95]) + tip * 0.62), 0.03, 0.03, "steel")

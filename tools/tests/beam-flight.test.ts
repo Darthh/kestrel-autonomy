@@ -130,7 +130,7 @@ test("both cameras look at what they should, level or banked", () => {
   }
 });
 
-const areas = ["san-diego", "north-county", "florida"].map((name) => {
+const areas = ["san-diego", "north-county", "florida", "hormuz"].map((name) => {
   const meta = JSON.parse(readFileSync(new URL(`../../dashboard/live/assets/beam/${name}/site.json`, import.meta.url), "utf8")) as AreaMeta;
   return new Area(name, meta, new Int16Array(meta.size.reduce((all, side) => all * (side / (meta.step ?? 50) + 1), 1)));
 });
