@@ -264,3 +264,17 @@ main:has(.kestrel-k[aria-expanded=true]) #pfd{display:none}
   #people summary{padding-inline:9px}
 }
 @media(max-height:500px){main,.flying main{--kestrel-below:12px}}
+/* A phone has room for what oil costs beside the guide, and for the buttons of Hormuz Sim in two rows. */
+@media(max-width:700px){
+  #oil{top:118px;left:auto;right:12px;transform:none}
+  #bulletin{top:150px;z-index:5;width:calc(100% - 24px)}
+  .tankered #flight .deck{flex-wrap:wrap}
+  .tankered #flight .deck button{flex:1 0 23%;min-height:41px}
+  .tankered #haste{bottom:152px}
+  .tankered .stick{bottom:204px}
+}
+@media(max-height:500px) and (min-width:701px){
+  main{--kestrel-top:12px;--kestrel-right:calc(320px + var(--people,0px))} /* the guide has the corner */
+  #oil{top:112px}
+  #bulletin{top:140px}
+}

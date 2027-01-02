@@ -26,6 +26,7 @@ flat in vec3 low, high;
 uniform vec3 place;
 uniform float since, size, power;
 uniform float life; // seconds after which it has burnt out, or 0 for never
+uniform float wet;  // 1 at sea, where spray runs out along the water and not dust
 uniform vec2 drift;
 uniform sampler2D puffs;
 out vec4 color;
@@ -88,7 +89,7 @@ void main() {
       if (left>.92) met = t;
       // How much smoke lies between here and the sun.
       float shade = exp(-1.1*(dot(cloud(p+sun*2.2),vec3(1.,.6,0.))+1.8*dot(cloud(p+sun*7.),vec3(1.,.6,0.))));
-      vec3 base = mix(mix(vec3(.10,.095,.09),vec3(.33,.32,.31),smoothstep(0.,70.,p.z)),vec3(.47,.40,.30),c.y/thick);
+      vec3 base = mix(mix(vec3(.10,.095,.09),vec3(.33,.32,.31),smoothstep(0.,70.,p.z)),mix(vec3(.47,.40,.30),vec3(.74,.79,.82),wet),c.y/thick);
       vec3 light = base*(day*shade*1.5+sky*(.45+.4*min(1.,p.z/12.)))+base*vec3(1.,.45,.14)*power*exp(-.012*dot(p-vec3(0.,0.,6.),p-vec3(0.,0.,6.)));
       float stops = 1.-exp(-stride*(c.x*.62+c.y*.3)), glows = 1.-exp(-stride*c.z*.5);
       if (ir>.5) light = vec3(.36);

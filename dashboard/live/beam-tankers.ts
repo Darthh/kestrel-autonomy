@@ -39,7 +39,7 @@ const BLASTS = [
   { along: 0.34, after: 1.9, size: 5.2, life: 30 },
 ];
 /** So large a fire moves more slowly than that of a truck, by this. */
-const SLOW = 1.7;
+const SLOW = 2.1;
 /** Metres from the eye within which the tankers show, and their wakes and small parts. */
 const SEEN = 45_000,
   CLOSE = 5_000;
@@ -232,7 +232,7 @@ export class Tankers implements Actor {
       .slice(0, 6)
       .sort((a, b) => b.away - a.away);
     for (const { away, ...blast } of lit) {
-      explosion.draw({ ...blast, since: blast.since / SLOW, life: blast.life / SLOW }, use);
+      explosion.draw({ ...blast, since: blast.since / SLOW, life: blast.life / SLOW, wet: true }, use);
       const [x, y, z] = blast.at, { size, since, life } = blast;
       if (away < 6000) heat.push({ from: [x, y, z + 2 * size], to: [x + 4 * size, y + 2 * size, z + 30 * size], wide: 3 * size, power: 0.4 * (1 - since / life) });
     }

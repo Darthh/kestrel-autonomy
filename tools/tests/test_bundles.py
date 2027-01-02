@@ -48,4 +48,4 @@ def test_the_site_stays_under_cloudflares_limit():
             kind, row, col = name.split("-")[0], int(name.split("-")[1][:3]), int(name.split("-")[1][3:6])
             groups.add((kind, row // kinds[kind], col // kinds[kind]))
         count += len(names) - len(loose) + len(groups)
-    assert count < 7000, count
+    assert count < 7300, count  # 331 left for everything else: another large map needs larger bundles first

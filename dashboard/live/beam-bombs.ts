@@ -448,7 +448,7 @@ export class Bombs implements Actor {
       .sort((a, b) => b.away - a.away);
     for (const { hit, size, life, since } of lit) {
       const { at, ground } = hit;
-      paint.explosion.draw({ at: [at[0], at[1], ground + 0.4 * Math.max(0, at[2] - ground)], size, since, life }, use);
+      paint.explosion.draw({ at: [at[0], at[1], ground + 0.4 * Math.max(0, at[2] - ground)], size, since, life, wet: hit.wet }, use);
     }
     if (lit.length) scene.gl.bindVertexArray(null);
   }

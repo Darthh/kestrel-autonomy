@@ -32,6 +32,8 @@ export interface Blast {
   since: number;
   /** Seconds after which it has burnt out. Without this it burns for as long as one looks. */
   life?: number;
+  /** At sea. */
+  wet?: boolean;
 }
 export class Explosion {
   declare gl: WebGL2RenderingContext;
@@ -51,7 +53,7 @@ export class Explosion {
     gl.activeTexture(gl.TEXTURE0);
   }
   /** Over everything solid. `use` starts a program with the scene's own uniforms, and `drift` is the wind, m/s to the east and north. */
-  draw({ at: place, size, since, life = 0 }: Blast, use: (p: Program) => void, drift: number[] = [1.2, 0.5]) {
+  draw({ at: place, size, since, life = 0, wet = false }: Blast, use: (p: Program) => void, drift: number[] = [1.2, 0.5]) {
     const { gl, fire, spark } = this,
       set = ({ at }: Program) => {
         gl.uniform3fv(at("place"), place);
@@ -71,6 +73,7 @@ export class Explosion {
     set(fire);
     gl.uniform1i(fire.at("puffs"), this.unit);
     gl.uniform1f(fire.at("life"), life);
+    gl.uniform1f(fire.at("wet"), Number(wet));
     gl.uniform1f(fire.at("power"), shining(since) * (life ? Math.max(0, 1 - since / life) : 1));
     gl.uniform2f(fire.at("drift"), drift[0] * calm, drift[1] * calm);
     gl.drawArrays(gl.TRIANGLES, 0, 36);
