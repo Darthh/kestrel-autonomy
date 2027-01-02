@@ -58,6 +58,8 @@ async function floating(area: string) {
     if (entry.name === "Fleet Science Center roofs") continue; // they stand on the surveyed building
     if (entry.name === "Torrey Pines Gliderport") continue; // its paragliders fly
     if (entry.name === "Fat Albert") continue; // a balloon
+    if (/^Mosques /.test(entry.name)) continue; // domes on the mapped buildings
+    if (entry.name === "Burj Khalifa upper" || entry.name === "The Link") continue; // one stands on the lower half, and the other on two towers
     const queue = boxes.filter((_, i) => held[i]);
     for (let a = queue.pop(); a; a = queue.pop())
       boxes.forEach((b, i) => {

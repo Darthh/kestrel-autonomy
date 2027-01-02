@@ -312,6 +312,9 @@ def tall(rows, cache, square):
         size, spot = shape.area, shape.representative_point()
         luck = (int(spot.x) * 7919 + int(spot.y) * 104729) % 1000 / 1000
         row["height"] = 3.2 if size < 70 else 4.2 + 4.3 * (luck > 0.25) if size < 700 else 7.5 + 8 * luck if size < 1500 else 9.0 + 3 * luck
+        if row["class"] == "mosque":
+            row["height"] = 5.5 + min(6.0, size / 350)
+            continue
         if row["class"] in ("warehouse", "industrial", "hangar"):
             row["height"] = 9.0 + 4 * luck
             continue

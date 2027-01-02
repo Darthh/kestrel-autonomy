@@ -316,7 +316,7 @@ def aindubai(city, x, y):
                 m.beam(o(3.6, r), o(0, r - 6.5, 0.065), 0.4, 0.4, "white")
                 m.beam(o(0, r - 6.5), (4 * math.cos(t), -6, hub + 4 * math.sin(t)), 0.16, 0.16, "steel")
                 m.beam(o(0, r - 6.5), (4 * math.cos(t), 6, hub + 4 * math.sin(t)), 0.16, 0.16, "steel")
-            u, _, z = o(0, r + 3.6)
+            u, _, z = o(0, r + 2.9)
             m.lathe([(0.3, z - 2.1), (2.3, z - 1.2), (2.3, z + 1.2), (0.3, z + 2.1)], "silverglass", 8, u, 0)
         m.tube([(0, -11, hub), (0, 11, hub)], 4.2, "white", 14, True)
         for f in (-1, 1):
@@ -728,6 +728,8 @@ def mosques(city):
                 continue
             middle, turn, long, deep = box_of(ring)
             z, g, seed = max(tops), city.ground(*c), int(abs(c[0]) * 3 + abs(c[1]))
+            if z - g > 24:  # a room for prayer in a tower
+                continue
             paint = ("white", "white", "gold", "teal")[seed % 4]
             r = min(13.0, 0.24 * min(long, deep))
             m.place(m.part(paint, DOMES[paint]), *c, z - 0.1, turn, r)
@@ -1031,7 +1033,7 @@ PLACES = [
     ("Almas Tower", 25.06912, 55.14111, tower("Almas Tower", 320.0, "silverglass", "needle", **GLASS)),
     ("Uptown Tower", 25.06069, 55.14157, tower("Uptown Tower", 333.0, "darkglass", "slant", fins=(3.0, "silver"))), ("Index Tower", 25.20746, 55.27772, tower("Index Tower", 326.0, "stonetower", None, fins=(5.0, "stone"))),
     ("JW Marriott Marquis 1", 25.18538, 55.25774, tower("JW Marriott Marquis 1", 318.0, "stonetower", "steps", fins=(3.0, "sandpale"))), ("JW Marriott Marquis 2", 25.18606, 55.25836, tower("JW Marriott Marquis 2", 318.0, "stonetower", "steps", fins=(3.0, "sandpale"))),
-    ("Gevora Hotel", 25.21237, 55.27714, tower("Gevora Hotel", 310.0, "goldglass", "pyramid", bands=(3.8, "goldtile"))), ("Rose Rayhaan", 25.21167, 55.27659, tower("Rose Rayhaan", 275.0, "silverglass", "ball", **GLASS)),
+    ("Gevora Hotel", 25.21237, 55.27714, tower("Gevora Hotel", 310.0, "bronzeglass", "pyramid", bands=(3.8, "sandpale"))), ("Rose Rayhaan", 25.21167, 55.27659, tower("Rose Rayhaan", 275.0, "silverglass", "ball", **GLASS)),
     ("The Palm Tower", 25.11387, 55.13997, tower("The Palm Tower", 232.0, "hotelwhite", None, bands=(3.6, "white"))), ("Al Habtoor Tower", 25.18217, 55.25315, tower("Al Habtoor Tower", 345.0, "resident2", None, **HOMES)),
     ("Opera Grand", 25.19366, 55.27130, tower("Opera Grand", 288.0, "silverglass", None, bands=(3.8, "white"))), ("Millennium Tower", 25.19484, 55.26588, tower("Millennium Tower", 270.0, "resident", "needle", **HOMES)),
     ("21st Century Tower", 25.21096, 55.27613, tower("21st Century Tower", 255.0, "tanresident", "steps", **HOMES)), ("D1 Tower", 25.22694, 55.34347, tower("D1 Tower", 270.0, "bayblue", "steps", **HOMES)),
@@ -1039,8 +1041,9 @@ PLACES = [
     ("Concourse D", 25.25790, 55.34418, concourse("Concourse D", 27.0)), ("Terminal 1", 25.24921, 55.35281, hall("Terminal 1", 26.0)), ("Terminal 2", 25.26601, 55.35720, hall("Terminal 2", 18.0)),
     ("Dubai Airport Tower", 25.24690, 55.35330, atc("Dubai Airport Tower", 87.0)), ("Emirates Engineering", 25.25400, 55.38015, hangars),
     ("Dubai Creek", 25.26220, 55.30480, creek), ("Eye of the Emirates", 25.32280, 55.37560, sharjahwheel),
-    ("Jebel Ali Port", 25.02500, 55.05000, lambda city, x, y: ()), ("Portuguese Castle", 27.10055, 56.45227, fortress("Portuguese Castle", 11.0, "redfort")), ("Khasab Castle", 26.19660, 56.24870, fortress("Khasab Castle", 9.0)),
-    ("Fujairah Fort", 25.13750, 56.33660, fortress("Fujairah Fort", 12.0)), ("Bandar Abbas Refinery", 27.15400, 56.06000, refinery("Bandar Abbas Refinery")), ("Shahid Rajaee Port", 27.10800, 56.06500, lambda city, x, y: ()),
+    ("Jebel Ali Port", 25.02500, 55.05000, lambda city, x, y: ()), ("Portuguese Castle", 27.10055, 56.45227, fortress("Portuguese Castle", 11.0, "redfort")), ("Khasab Fort", 26.19819, 56.24915, fortress("Khasab Fort", 9.0)),
+    ("Fujairah Fort", 25.13863, 56.33715, fortress("Fujairah Fort", 12.0)), ("Al Fahidi Fort", 25.26307, 55.29726, fortress("Al Fahidi Fort", 8.0, "stucco2", 4.5)),
+    ("Bukha Fort", 26.14214, 56.15841, fortress("Bukha Fort", 9.0, towers=4.5)), ("Shinas Fort", 24.74330, 56.46640, fortress("Shinas Fort", 8.0)), ("Qeshm Portuguese Castle", 26.95997, 56.27772, fortress("Qeshm Portuguese Castle", 7.0, "redfort", 3.5)), ("Bandar Abbas Refinery", 27.17200, 56.07000, refinery("Bandar Abbas Refinery")), ("Shahid Rajaee Port", 27.10800, 56.06500, lambda city, x, y: ()),
 ]
 
 

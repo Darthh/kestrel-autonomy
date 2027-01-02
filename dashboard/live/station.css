@@ -636,25 +636,28 @@ nav.has-pill button[aria-current]::after{content:none}
 :root:not([data-theme=night]) #stationTabs{gap:4px}
 :root:not([data-theme=night]) #stationTabs :is(button,a){padding:8px;font-size:14px}
 :root:not([data-theme=night]) #stationTabs :is(button,a):is(:hover,:focus-visible){background:var(--panel-hi);color:var(--accent)}
-@media(max-width:1780px){
+@media(max-width:1955px){
   :root[data-theme=night] .masthead{gap:14px}
   .zulu{display:none}
 }
-@media(max-width:1620px){
+@media(max-width:1770px){
   #viewName,#commands kbd{display:none}
 }
-@media(max-width:1480px){
+@media(max-width:1710px){
   .connection{display:none}
   :root[data-theme=night] #stationTabs :is(button,a){padding-inline:8px;letter-spacing:.06em}
   .nav-pill{padding-inline:8px}
 }
-@media(max-width:1290px){
+@media(max-width:1450px){
   :root[data-theme] .masthead{height:auto;padding:10px 14px 0;display:grid;grid-template-columns:1fr auto auto auto;gap:6px 14px}
   :root[data-theme] #stationTabs{grid-column:1/-1;grid-row:2;gap:0;justify-content:space-between}
   :root{--stage:calc(100dvh - 232px)}
 }
-@media(min-width:951px) and (max-width:1290px){
+@media(min-width:1215px) and (max-width:1450px){
   body[data-results] .masthead:has(#stationTabs){display:flex;height:64px;padding-block:0;gap:18px}
+}
+@media(min-width:801px) and (max-width:1060px){
+  :root[data-theme] #stationTabs :is(button,a){font-size:clamp(9px,1.1vw,11px);padding-inline:4px;letter-spacing:0}
 }
 @media(max-width:850px){
   :root{--stage:64dvh}
@@ -671,7 +674,7 @@ nav.has-pill button[aria-current]::after{content:none}
 @media(max-width:355px){
   :root[data-theme] #stationTabs :is(button,a){padding-inline:1px}
 }
-@media(max-width:720px){
+@media(max-width:800px){
   :root[data-theme] #stationTabs:has([data-go]){display:grid;grid-template-columns:repeat(5,auto);height:auto}
   :root[data-theme] #stationTabs [data-go]{padding:9px 3px;font-size:clamp(10px,2.6vw,12px)}
   #stationTabs:has([data-go]) .nav-pill{display:none}

@@ -12,9 +12,9 @@ from pathlib import Path
 # The maps, and the files on each side of a bundle of each kind: as few files as can be without loading much that is not wanted.
 BUNDLES = {
     "florida": {"photo": 2, "far": 3, "mid": 2, "block": 3},
-    "hormuz": {"photo": 2, "far": 3, "mid": 4, "block": 3, "detail": 2},
+    "hormuz": {"photo": 2, "far": 3, "mid": 4, "block": 3},
 }
-NAME = re.compile(r"(photo|far|mid|block|detail)-(\d{3})(\d{3})\.(avif|bin)")
+NAME = re.compile(r"(photo|far|mid|block)-(\d{3})(\d{3})\.(avif|bin)")
 
 
 def loose(folder: str, names: list[str]) -> set[str]:
