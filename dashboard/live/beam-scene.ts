@@ -317,6 +317,8 @@ export class BeamScene {
   declare nearby: Near;
   /** The tiles, row by row from the north-west. */
   quarters: Quarter[] = [];
+  /** Those that are loaded. */
+  held = new Set<Quarter>();
   actors: Actor[] = [];
   /** Where the camera of the picture stands that is being drawn. */
   eye: Vec3 = [0, 0, 0];
@@ -549,11 +551,13 @@ export class BeamScene {
     const files: { away: number; fetch: () => Promise<void> | undefined }[] = [];
     const tiles: { quarter: Quarter; away: number }[] = [];
     const reach = Math.max(...this.photos.map(({ limit }) => limit));
-    for (const quarter of this.quarters) {
+    for (const quarter of this.held) if (now - quarter.seen > LINGER && apart(shot, quarter) >= 1.25 * near) this.leave(quarter);
+    // Florida Sim has 94,080 tiles, too many to go through for each picture. apart() is never less than the distance less a tile's reach.
+    for (const tile of area.round(shot.eye[0], shot.eye[1], reach + TILE)) {
+      const quarter = this.quarters[tile];
       if (!quarter.kind) continue;
       const away = apart(shot, quarter);
       if (away < 1.25 * near) quarter.seen = now;
-      if (quarter.share && now - quarter.seen > LINGER) this.leave(quarter);
       if (away < reach) tiles.push({ quarter, away });
       if (!quarter.share && !quarter.loading && away < near && quarter.kind < 3 && this.spare.length) files.push({ away, fetch: () => this.settle(quarter) });
     }
@@ -633,6 +637,7 @@ export class BeamScene {
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, quarter.plot, SHORE, SHORE, 1, gl.RED, gl.UNSIGNED_BYTE, shore);
       this.mark(tile, 1, 2, quarter.plot);
       quarter.share = { ...this.share(part, this.near, TILE / 2), loops };
+      this.held.add(quarter);
       this.recount();
       this.fresh ||= this.shades(quarter);
     } finally {
@@ -648,6 +653,7 @@ export class BeamScene {
     this.spare.push(quarter.plot);
     this.mark(quarter.tile, 1, 2, (quarter.plot = -1));
     quarter.share = undefined;
+    this.held.delete(quarter);
     this.recount();
   }
   free(piece: Piece) {

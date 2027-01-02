@@ -160,7 +160,7 @@ def study(name: str, seeds: int, out: Path) -> list[dict]:
                 settings += ("lidar_motion_comp=1",)
             if name == "vision":
                 settings += ("duration=20",)
-            run = runner.run(scenario, seed, root, settings)
+            run = runner.run(scenario, seed, root, settings, ("--lidar-log",) if name == "weather" else ())
             folder = root / scenario / str(seed)
             tel = run.telemetry
             err = np.hypot(tel["px"] - tel["ex"], tel["py"] - tel["ey"])

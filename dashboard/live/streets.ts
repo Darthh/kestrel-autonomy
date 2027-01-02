@@ -62,15 +62,14 @@ export function place(loops: Loop[], walking: boolean, t: number, [cx, cy]: read
     if (Math.hypot(loop.middle[0] - cx, loop.middle[1] - cy) > loop.middle[2] + reach) continue;
     const { points, times, round } = loop,
       n = times.length;
+    let [lo, before] = [0, 0];
     for (let m = 0; m < loop.movers; m++) {
       if (5 * count + 5 > out.length) return count;
       const when = (((t / round + loop.phase + m / loop.movers) % 1) + 1) % 1 * round;
-      let [lo, hi] = [0, n - 1];
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (times[mid] <= when) lo = mid;
-        else hi = mid - 1;
-      }
+      // Each one is further round than the last, until one is past the start again.
+      if (when < before) lo = 0;
+      before = when;
+      while (lo < n - 1 && times[lo + 1] <= when) lo++;
       const next = (lo + 1) % n,
         share = (when - times[lo]) / Math.max(1e-6, (next ? times[next] : round) - times[lo]);
       const dx = points[3 * next] - points[3 * lo],

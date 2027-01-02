@@ -160,6 +160,26 @@ test("the ground of each tile joins its neighbours' and the coarse ground", () =
   }
 });
 
+test("no tile in reach is left out of those looked at for a picture", async () => {
+  for (const area of [south.area, await Area.read("florida")]) {
+    const all = Array.from({ length: area.cols * area.rows }, (_, tile) => tile),
+      [east, north] = area.meta.size.map((v) => v / 2);
+    for (let k = 0; k < 24; k++) {
+      // Over the middle, an edge, a corner, and outside.
+      const eye: Vec3 = [[0, 0.97, -1, 1.1][k % 4] * east, [0, 0.4, 1, -1.05][(k >> 1) % 4] * north, 60 * k * k],
+        forward: Vec3 = [Math.sin(k) * 0.8, Math.cos(k) * 0.8, -0.6],
+        metres = [800, 6250, 30000][k % 3];
+      const near = area.round(eye[0], eye[1], metres + TILE),
+        found = new Set(near);
+      assert.ok(near.every((tile, i) => !i || tile > near[i - 1]), "row by row");
+      for (const tile of all) {
+        const [x, y] = area.middle(tile);
+        if (apart({ eye, forward }, { x, y, z: 0, reach: 0.6 * TILE }) < metres) assert.ok(found.has(tile), `${area.name}: tile ${tile} from ${eye}`);
+      }
+    }
+  }
+});
+
 test("the sun rises in the east, stands in the south at noon and fills the shadow map", () => {
   for (const hour of [6.5, 9, 12, 15, 17.5]) assert.ok(Math.abs(dot(sunAt(hour), sunAt(hour)) - 1) < 1e-9);
   assert.ok(sunAt(7)[0] > 0.9 && sunAt(17)[0] < -0.9);

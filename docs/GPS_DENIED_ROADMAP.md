@@ -14,7 +14,7 @@ Remaining library helpers include `CubicBSpline3`, `multiConstellation()`, `iono
 ## Release 2 — Navigation Capabilities (PR #178)
 - **PX4 external vision**: `visionQuality()` and `FrameJumpTracker` (`reset_counter`) replace constant `quality = 100` in `ros2/kestrel_ros/src/px4_bridge_node.cpp` (with `vision_mode = external`); `benchmarks/px4_gazebo.py` accepts `--lens-cover`, `--stale-window`, and `--relocalize-at`.
 - **Visual-inertial mapping** (`include/kestrel/slam.hpp`, `src/slam.cpp`): `ImuPreintegrator`, `rejectMovingPoints` (used with `reject_moving = 1`), `KeyframeIndex` (multi-map relocalization confidence), SE(2) `optimizePoseGraph`, `optimizeLocalBundle`, `evaluateGlobalBundle`, `CameraCalib`, and `saveMap`/`loadMap`.
-- **LiDAR motion compensation** (`lidar_motion_comp = 1`): interpolates firing poses across sweeps and writes `lidar_scan.csv` (`t,ring,rel_time_s,range_m,valid,wx,wy,wz`).
+- **LiDAR motion compensation** (`lidar_motion_comp = 1`): interpolates firing poses across sweeps. `kestrel_sim --lidar-log` writes `lidar_scan.csv` (`t,ring,rel_time_s,range_m,valid,wx,wy,wz`).
 - **Uncertainty-aware routing**: `selectRoute()` in mode 2 scores length, uncertainty, texture, sky visibility, sensor health, and battery; `nav_aware_routing = 1` routes around planner-known `map_featureless` zones.
 - **Maritime extension**: `ship_turn_rate`, `deck_broadcast_drop`, `deck_glare_prob`, and `deck_relative_error`, `broadcast_drops`, `glare_misses`, `fixes_refused`, and `battery_on_return` in `summary.json`.
 - **Ten test environments**: `scenarios/env_{parking_garage,railway_tunnel,warehouse,dense_forest,high_rise,offshore_platform,coastal_fog,mountain_canyon,snow_landscape,industrial_night}.cfg`.
