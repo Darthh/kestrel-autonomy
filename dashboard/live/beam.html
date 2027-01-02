@@ -9,11 +9,20 @@
     <link rel="canonical" href="https://kestrel-autonomy.com/live/beam" />
     <link rel="icon" href="assets/kestrel-icon.svg?v=wing-k" type="image/svg+xml" />
     <link rel="stylesheet" href="identity.css" />
+    <link rel="stylesheet" href="loading.css" />
     <link rel="stylesheet" href="beam.css" />
     <link rel="stylesheet" href="kestrel.css" />
     <script type="module" src="../gate.js"></script>
   </head>
   <body>
+    <div id="loading" class="loading">
+      <i class="loading-mark" aria-hidden="true"></i>
+      <strong></strong>
+      <progress max="1" value="0" aria-label="Loading"></progress>
+      <p class="doing" role="status">Loading the map</p>
+      <p class="fact"></p>
+      <button type="button" hidden></button>
+    </div>
     <main>
       <canvas
         id="city"
@@ -28,7 +37,7 @@
         <p id="where"></p>
       </header>
       <canvas id="compass" aria-hidden="true"></canvas>
-      <p id="status" role="status">Loading the city</p>
+      <p id="status" role="status" hidden></p>
       <details id="people" hidden>
         <summary id="server">Pilots</summary>
         <ul id="roster"></ul>

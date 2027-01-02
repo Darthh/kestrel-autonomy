@@ -958,7 +958,7 @@ const actions: Record<string, (initial?: string) => unknown> = {
         '<div id="emptyHangar" hidden><h3 id="emptyGroup"></h3>' +
         '<p role="status">This group is empty. Choose a model in All and use the Group menu to add it here.</p>' +
         '<button id="browseModels" class="outline">Browse all models</button></div>' +
-        '<div class="hangar-stage"><canvas id="modelViewer" width="1120" height="660" aria-label="Interactive Blender aircraft" tabindex="0"></canvas>' +
+        '<div class="hangar-stage"><canvas id="modelViewer" width="1120" height="660" aria-label="Interactive Blender aircraft" tabindex="0"></canvas><i class="loading-mark" id="modelWait" role="img" aria-label="Loading the model" hidden></i>' +
         '<div class="spread"><small>Drag or use arrow keys to orbit</small><label><input id="spinRotor" type="checkbox"> Animate propellers</label>' +
         '<label class="model-group" title="Saved in this browser">Group<select id="modelGroup">' +
         '<option value="">Ungrouped</option><option value="single">Single-use</option><option value="reusable">Reusable</option>' +
@@ -1001,13 +1001,15 @@ const actions: Record<string, (initial?: string) => unknown> = {
     const draw = () => {
       cancelAnimationFrame(animation);
       if (!canvas.isConnected || !modal.open || plane.disabled) return;
-      if (!previewModel(canvas, plane.value, yaw, pitch, spin.checked ? performance.now() / 1000 : 0)) {
+      const ready = previewModel(canvas, plane.value, yaw, pitch, spin.checked ? performance.now() / 1000 : 0);
+      $("modelWait").hidden = ready || !modelLoading(plane.value);
+      if (!ready) {
         const ctx = canvas.getContext("2d")!;
         ctx.fillStyle = "#fff";
         ctx.font = "26px Barlow";
         ctx.textAlign = "center";
         ctx.fillText(
-          modelLoading(plane.value) ? "Loading 3D model…" : "3D preview needs WebGL and the model file.",
+          modelLoading(plane.value) ? "" : "3D preview needs WebGL and the model file.",
           canvas.width / 2,
           canvas.height / 2
         );

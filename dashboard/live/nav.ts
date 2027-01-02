@@ -5,6 +5,7 @@ import { LANDMARKS, TOWNS } from "./beam-labels.ts";
 import type { Vec3 } from "./beam-model.ts";
 import { picture } from "./beam-scene.ts";
 import { drawCompass } from "./compass.ts";
+import { counter, failed, loaded } from "./loading.ts";
 import { changes, refill } from "./motion.ts";
 import { assist } from "./nav-kestrel.ts";
 import { AIDS, AREA, CLEAR, GROUND, MOST, flown, missed, standard, trip } from "./nav-model.ts";
@@ -894,8 +895,7 @@ function listen() {
   });
   for (const type of ["pointerleave", "blur"]) chart.addEventListener(type, () => ((pointed = null), drawChart()));
   scenery.addEventListener("webglcontextlost", () => {
-    write("status", "The graphics driver stopped. Reload the page to start again.");
-    $("status").hidden = false;
+    failed("The graphics driver stopped. Reload the page to start again.");
   });
 }
 
@@ -933,8 +933,11 @@ async function start() {
   });
   listen();
   requestAnimationFrame(frame);
-  [flight, eyes] = await Promise.all([flying, seeing, scene.load("bolt"), Promise.all([photos, water]).then(([p, w]) => scene.paint(p, w))]);
-  $("status").hidden = true;
+  const jobs = [flying, seeing, scene.load("bolt"), Promise.all([photos, water]).then(([p, w]) => scene.paint(p, w))] as const;
+  const ended = counter(jobs.length, 0.1);
+  for (const job of jobs) job.then(ended, () => {});
+  [flight, eyes] = await Promise.all(jobs);
+  loaded();
   $("controls").hidden = false;
   edit();
   assist({
@@ -954,4 +957,4 @@ async function start() {
     rate: (times) => (times && ((paused = false), setRate(times)), rate),
   });
 }
-start().catch((error: Error) => write("status", error.message));
+start().catch((error: Error) => failed(error.message));

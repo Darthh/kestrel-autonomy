@@ -30,6 +30,8 @@ sw.addEventListener("message", (e) => {
     "tutorial.js",
     "station.css",
     "identity.css",
+    "loading.css",
+    "loading.js",
     "hud.js",
     "motion.js",
     "missions.js",

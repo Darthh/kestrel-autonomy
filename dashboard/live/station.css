@@ -441,6 +441,8 @@ body.no-detail[data-view-mode=command] #instruments #restore{display:inline-flex
 .hangar-head .segmented button{min-height:27px}
 .hangar-head .segmented button[aria-pressed=true]{color:var(--accent);background:var(--bg)}
 .hangar-stage{align-self:stretch;display:grid;grid-template-rows:1fr auto;gap:7px}
+#modelViewer,#modelWait{grid-area:1/1}
+#modelWait{--done:100%;place-self:center;pointer-events:none}
 #modelViewer{display:block;width:100%;height:100%;min-height:0;object-fit:contain;cursor:grab;touch-action:none;border-radius:6px;background:radial-gradient(ellipse,#657581,#24333c 78%,#1c2830)}
 #modelViewer:active{cursor:grabbing}
 .hangar-stage .spread,.hangar-actions small{font-size:13px;color:var(--muted)}
