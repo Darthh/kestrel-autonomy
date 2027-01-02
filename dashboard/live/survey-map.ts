@@ -413,11 +413,18 @@ export class SurveyMap {
       return;
     }
     const view = this.map.getBounds().pad(0.2);
-    for (const { url, box: [south, west, north, east] } of city.photos()) {
+    for (const { name, read, box: [south, west, north, east] } of city.photos()) {
       const bounds = L.latLngBounds(this.site.latLng(south, west), this.site.latLng(north, east));
       if (!view.intersects(bounds)) continue;
-      if (!this.photos.has(url)) this.photos.set(url, L.imageOverlay(url, bounds, { interactive: false }));
-      const photo = this.photos.get(url)!;
+      if (!this.photos.has(name)) {
+        const empty = L.imageOverlay("data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==", bounds, { interactive: false });
+        this.photos.set(name, empty);
+        read().then(
+          (blob) => empty.setUrl(URL.createObjectURL(blob)),
+          () => (empty.remove(), this.photos.delete(name)) // and then it is asked for again
+        );
+      }
+      const photo = this.photos.get(name)!;
       if (!this.map.hasLayer(photo)) photo.addTo(this.map);
     }
   }

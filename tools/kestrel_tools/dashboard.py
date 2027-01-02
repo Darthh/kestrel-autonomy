@@ -363,8 +363,8 @@ def write_live(out: Path) -> bool:
     for asset in WEB_DIR.iterdir():
         if asset.is_file() and asset.suffix != ".ts":
             shutil.copy(asset, out / asset.name)
-    skipped = shutil.ignore_patterns("*.gray", "*.ts", "*.glsl", "*.glb", "aerial.webp")
-    shutil.copytree(WEB_DIR / "live", live, dirs_exist_ok=True, ignore=lambda folder, names: skipped(folder, names) | bundles.loose(folder, names))  # build-web/ has each .glb as a .mesh; aerial.webp: for map matching; the pages show aerial.avif
+    skipped = shutil.ignore_patterns("*.gray", "*.ts", "*.glsl", "*.glb", "aerial.webp", "SHA256SUMS")
+    shutil.copytree(WEB_DIR / "live", live, dirs_exist_ok=True, ignore=lambda folder, names: skipped(folder, names) | bundles.loose(folder, names))  # build-web/ has each .glb as a .mesh; aerial.webp: for map matching; the pages show aerial.avif; SHA256SUMS: for installed kestrel_tools, which read their own copy
     bundles.write(WEB_DIR / "live/assets/beam", live / "assets/beam")
     # The pages' scripts are TypeScript, compiled by `npm run build` into build-web/.
     web_build = Path(os.environ.get("KESTREL_WEB_BUILD", runner.ROOT / "build-web"))

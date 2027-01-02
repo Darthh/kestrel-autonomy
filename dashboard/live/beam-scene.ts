@@ -29,6 +29,8 @@ const AROUND: Record<string, string> = { florida: "florida-around", hormuz: "hor
 const NEAR = 5000;
 /** Tall buildings, bridges and landmarks make the skyline out to here. */
 const SKYLINE = 25000;
+/** Files that are on their way at a time. Two of them, a tile's buildings and its photo, come in one. */
+const FETCHES = 16;
 /** What no camera has been near for this many milliseconds is freed. Several cameras may take turns. */
 const LINGER = 3000;
 /** How many times load() tells that something has ended. */
@@ -594,7 +596,7 @@ export class BeamScene {
     files.sort((a, b) => a.away - b.away);
     this.waiting = files.length + this.fetching;
     for (const { fetch } of files) {
-      if (this.fetching >= 8 || now < this.quiet) break;
+      if (this.fetching >= FETCHES || now < this.quiet) break;
       const job = fetch();
       if (!job) continue;
       this.fetching++;

@@ -12,10 +12,12 @@ import type { Loop } from "./streets.ts";
 export const TILE = 1000;
 /** Metres between the points of a tile's own ground. */
 const FINE = 10;
-/** Bundles of files that are kept at a time, some 150 KB each. */
+/** Bundles of files that are kept at a time, some 200 KB each. */
 const KEPT = 48;
 
 type Kind = "photo" | "far" | "block" | "detail" | "mid";
+/** What a bundle called "tile" holds of each tile, one kind after the other: wherever one is wanted, so is the other. */
+const PAIR: Kind[] = ["block", "far"];
 
 /** An area's site.json. */
 export interface AreaMeta {
@@ -34,8 +36,8 @@ export interface AreaMeta {
   /** Tiles on each side of a detail file: 1 unless told. */
   together?: number;
   /** Files of a kind on each side of a bundle, where the site has them in bundles (tools/kestrel_tools/bundles.py): first the 32-bit size of
-   *  each, 0 for one that is not there, and then the files. */
-  bundles?: Partial<Record<Kind, number>>;
+   *  each, 0 for one that is not there, and then the files. "tile" stands for both kinds of PAIR. */
+  bundles?: Partial<Record<Kind | "tile", number>>;
   /** The coarse ground is height.bin: deflated, each point as the step from the one above it, and that from the one to its left. */
   steps?: boolean;
   /** A digit for each tile, row by row from the north-west: 0 open sea, 1 without the sharpest photo, 2 with it, 3 with nothing but
@@ -196,25 +198,32 @@ export class Area {
   kind = (tile: number) => Number(this.meta.kinds[Math.floor(tile / this.cols)][tile % this.cols]);
   /** Whether a tile has files of its own. */
   built = (tile: number) => [1, 2].includes(this.kind(tile));
-  /** The address of a tile's file. */
+  /** What a tile's file of a kind is in: a file or a bundle of its own kind, or one of both kinds of PAIR. */
+  private held(kind: Kind) {
+    const { bundles } = this.meta,
+      whole = bundles?.tile && PAIR.includes(kind) ? "tile" : kind;
+    return { whole, n: bundles?.[whole] ?? 1 };
+  }
+  /** The address of a tile's file, or of the bundle that holds it. */
   file(kind: Kind, col: number, row: number) {
     const digits = Math.max(this.cols, this.rows) > 100 ? 3 : 2,
-      n = this.meta.bundles?.[kind] ?? 1;
+      { whole, n } = this.held(kind);
     [col, row] = [Math.floor(col / n), Math.floor(row / n)];
-    return `${this.path}${kind}-${[row, col].map((v) => String(v).padStart(digits, "0")).join("")}.${kind === "block" || kind === "detail" ? "bin" : "avif"}`;
+    return `${this.path}${whole}-${[row, col].map((v) => String(v).padStart(digits, "0")).join("")}.${whole === "tile" || whole === "block" || whole === "detail" ? "bin" : "avif"}`;
   }
   /** What a tile's file holds. Where the site has bundles, it is cut out of one, and the last few of those are kept: their other tiles are
    *  wanted next. */
   async load(kind: Kind, col: number, row: number): Promise<ArrayBuffer> {
     const url = this.file(kind, col, row),
-      n = this.meta.bundles?.[kind] ?? 1;
-    if (n === 1) return (await get(url)).arrayBuffer();
+      { whole, n } = this.held(kind),
+      count = n * n * (whole === "tile" ? PAIR.length : 1);
+    if (count === 1) return (await get(url)).arrayBuffer();
     const bundle = this.kept.get(url) ?? get(url).then((r) => r.arrayBuffer());
     this.kept.delete(url);
     this.kept.set(url, bundle); // the latest last
     if (this.kept.size > KEPT) this.kept.delete(this.kept.keys().next().value!);
     try {
-      return cut(await bundle, n, (row % n) * n + (col % n));
+      return cut(await bundle, count, (whole === "tile" ? PAIR.indexOf(kind) * n * n : 0) + (row % n) * n + (col % n));
     } catch (error) {
       this.kept.delete(url);
       throw error;
@@ -236,7 +245,7 @@ export class Area {
     const n = this.meta.together ?? 1,
       [col, row] = [tile % this.cols, Math.floor(tile / this.cols)];
     const data = await this.load("detail", Math.floor(col / n), Math.floor(row / n));
-    return readDetail(n > 1 ? cut(data, n, (row % n) * n + (col % n)) : data, ...this.middle(tile));
+    return readDetail(n > 1 ? cut(data, n * n, (row % n) * n + (col % n)) : data, ...this.middle(tile));
   }
   /** Forget a tile's own ground. */
   leave(tile: number) {
@@ -266,9 +275,9 @@ export class Area {
   }
 }
 
-/** One of the n x n files in a bundle. */
-function cut(data: ArrayBuffer, n: number, k: number) {
-  const sizes = new Uint32Array(data, 0, n * n),
+/** One of the files in a bundle of so many. */
+function cut(data: ArrayBuffer, count: number, k: number) {
+  const sizes = new Uint32Array(data, 0, count),
     from = sizes.subarray(0, k).reduce((sum, size) => sum + size, sizes.byteLength);
   if (!sizes[k]) throw new Error("Part of the map is missing");
   return data.slice(from, from + sizes[k]);

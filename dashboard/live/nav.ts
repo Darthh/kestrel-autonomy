@@ -926,7 +926,7 @@ async function start() {
   const [width, height] = area.meta.size,
     tiles: { west: number; north: number }[] = [];
   for (let north = GROUND.north; north > GROUND.south; north -= 4000) for (let west = GROUND.west; west < GROUND.east; west += 4000) tiles.push({ west, north });
-  const photos = Promise.all(tiles.map(async (tile) => ({ ...tile, wide: 4000, image: await picture(area.file("mid", (tile.west + width / 2) / 4000, (height / 2 - tile.north) / 4000)) })));
+  const photos = Promise.all(tiles.map(async (tile) => ({ ...tile, wide: 4000, image: await createImageBitmap(await area.picture("mid", (tile.west + width / 2) / 4000, (height / 2 - tile.north) / 4000)) })));
   const water = picture(area.path + "water.png").then((sea) => {
     const metres = width / sea.width;
     return createImageBitmap(sea, (GROUND.west + width / 2) / metres, (height / 2 - GROUND.north) / metres, (GROUND.east - GROUND.west) / metres, (GROUND.north - GROUND.south) / metres);

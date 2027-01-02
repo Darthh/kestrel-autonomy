@@ -62,13 +62,13 @@ export class City {
       [west, south, east, north] = this.box();
     return x < west || x > east || y < south || y > north ? null : this.area.height(x, y);
   }
-  /** The photo of each tile and the ground it covers in metres from the launch point: south, west, north and east. */
+  /** The photo of each tile, a name for it, and the ground it covers in metres from the launch point: south, west, north and east. */
   photos() {
     const { cols } = this.area;
     return windowTiles(this.area, this.window).map((tile) => {
       const [x, y] = this.area.middle(tile),
         [n, e] = [y - this.north, x - this.east];
-      return { url: this.area.file("far", tile % cols, Math.floor(tile / cols)), box: [n - TILE / 2, e - TILE / 2, n + TILE / 2, e + TILE / 2] };
+      return { name: `${this.area.name} ${tile}`, read: () => this.area.picture("far", tile % cols, Math.floor(tile / cols)), box: [n - TILE / 2, e - TILE / 2, n + TILE / 2, e + TILE / 2] };
     });
   }
   /** The files that the window's part of the area needs without a connection. */
@@ -79,8 +79,8 @@ export class City {
     return [
       ...["site.json", "height.i16", "city.bin", "water.png", "landmarks.bin", "whole.webp", "whole-small.webp"].map((name) => path + name),
       ...["site.json", "height.i16", "water.png", "photo.webp", "photo-small.webp"].map((name) => "assets/beam/around/" + name),
-      ...tiles.flatMap(([col, row]) => [area.file("block", col, row), area.file("far", col, row)]),
-      ...new Set(tiles.map(([col, row]) => area.file("mid", col >> 2, row >> 2))),
+      // Several may be in one file.
+      ...new Set(tiles.flatMap(([col, row]) => [area.file("block", col, row), area.file("far", col, row), area.file("mid", col >> 2, row >> 2)])),
     ];
   }
   /** The parts within `margin` of a box of ground [south, west, north, east], tallest first. */
