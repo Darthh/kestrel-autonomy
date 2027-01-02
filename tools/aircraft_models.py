@@ -17,6 +17,8 @@ from mathutils import Matrix, Vector
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import fine_allied
+import fine_altius
+import fine_anvil
 import fine_asia
 import fine_bombs
 import fine_cameras
@@ -24,11 +26,14 @@ import fine_deltas
 import fine_f15
 import fine_f16
 import fine_f35
+import fine_fury
 import fine_hornets
 import fine_jets
 import fine_loiter
 import fine_models
+import fine_omen
 import fine_reaper
+import fine_roadrunner
 import fine_russia
 import fine_turkey
 import fine_ukraine
@@ -60,13 +65,14 @@ palette = {
     **fine_loiter.PALETTE,
     **fine_reaper.PALETTE,
 }
+ANDURIL = (fine_fury, fine_omen, fine_roadrunner, fine_anvil, fine_altius)
 FIGHTERS = (fine_f16, fine_f35, fine_f15, fine_hornets, fine_bombs)  # and what they drop over Florida Sim
 FINISH = {**fine_reaper.FINISH, **fine_models.FINISH}
 CLEAR = {}
-for _m in FIGHTERS:
+for _m in (*ANDURIL, *FIGHTERS):
     palette |= _m.PALETTE
     FINISH |= _m.FINISH
-    CLEAR |= _m.CLEAR
+    CLEAR |= getattr(_m, "CLEAR", {})
 GLASS = {"Glass", "Cobalt", "Frost", "Cerulean", "Lens", "LensBlue", "Gold"}
 METAL = {"Slate", "Steel", "Bolt", "Copper", "Pewter", "Alloy", "Titanium", "CopperPipe", "CopperDark", "Burnt", "Liner", "Wire"}
 
@@ -92,7 +98,7 @@ def paint_library():
 
 # Gallery paint names are shared across modules, so a reused name must keep its color.
 _paints = [fine_models.PALETTE, fine_jets.PALETTE, fine_us.PALETTE,
-           fine_ukraine.PALETTE, fine_russia.PALETTE, fine_turkey.PALETTE, fine_asia.PALETTE, fine_allied.PALETTE, fine_cameras.PALETTE, fine_deltas.PALETTE, fine_loiter.PALETTE, fine_reaper.PALETTE, TRIM, *(m.PALETTE for m in FIGHTERS)]
+           fine_ukraine.PALETTE, fine_russia.PALETTE, fine_turkey.PALETTE, fine_asia.PALETTE, fine_allied.PALETTE, fine_cameras.PALETTE, fine_deltas.PALETTE, fine_loiter.PALETTE, fine_reaper.PALETTE, TRIM, *(m.PALETTE for m in (*ANDURIL, *FIGHTERS))]
 for _a in _paints:
     for _b in _paints:
         assert all(_b.get(k, v) == v for k, v in _a.items()), "Palette name reused with a new color"
@@ -112,6 +118,7 @@ fine = {
     **fine_cameras.EXHIBITS,
     **fine_deltas.EXHIBITS,
     **fine_loiter.EXHIBITS,
+    **{name: model for m in ANDURIL for name, model in m.EXHIBITS.items()},
 }
 fleet = {
     "xbat": fine["xbat"],
@@ -267,7 +274,7 @@ def build(name):
         export_vertex_color="ACTIVE",
         export_extras=name in jets,  # the hinges of what moves
     )
-    if name in ("mq9", "vbat", "xbat"):
+    if name in ("mq9", "vbat", "xbat", "fury", "omen", "roadrunner", "anvil", "altius600"):
         fine_reaper.weather(materials, FINISH)
     for label_, own in (("gear down", gear), ("gear up", stowed)):
         if own:

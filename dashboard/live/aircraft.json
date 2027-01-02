@@ -146,6 +146,174 @@
       ]
     },
     {
+      "id": "fury",
+      "debut": {"year": 2025, "basis": "First flight", "source": "https://www.designation-systems.net/dusrm/app2/q-44.html"},
+      "name": "YFQ-44A Fury",
+      "maker": "Anduril",
+      "summary": "Anduril’s YFQ-44A Fury is a jet-powered “collaborative combat aircraft” that flies beside crewed fighters and follows their lead. Blue Force Technologies began the design, Anduril bought the company in 2023, and the aircraft first flew on October 31, 2025. One Williams FJ44 turbofan, the engine of many business jets, drives it. Air Force crews have flown it at Edwards Air Force Base in California.",
+      "published": {
+        "max_mach": 0.95,
+        "ceiling_ft": 50000,
+        "sources": [
+          "https://www.designation-systems.net/dusrm/app2/q-44.html",
+          "https://www.af.mil/News/Photos/igphoto/2003913805/"
+        ]
+      },
+      "assumed": "Cruise 250 m/s (900 km/h), a 3.0 km turn at 65° of bank, 3 h endurance at cruise, mission altitude 4400 m and a 17.2 x 13.1 km survey of 3 lanes 6.55 km apart",
+      "cruise_ms": 250,
+      "lines": [
+        "airframe = vtol",
+        "wing_speed = 250",
+        "wing_bank = 65",
+        "wing_accel = 6",
+        "cruise_speed = 10",
+        "altitude = 4400",
+        "survey = -8600 -6550 8600 6550",
+        "survey_spacing = 6550",
+        "fence_radius = 23500",
+        "comm_range = 28500",
+        "coop_range = 13100",
+        "duration = 2220",
+        "battery_drain_hover = 0.027778",
+        "battery_drain_speed2 = 0",
+        "battery_drain_wing = 0.009259"
+      ]
+    },
+    {
+      "id": "omen",
+      "debut": {"year": 2025, "basis": "Public unveiling", "source": "https://www.twz.com/air/anduril-unveils-omen-hybrid-electric-tail-sitter-vtol-drone"},
+      "name": "Omen",
+      "maker": "Anduril",
+      "summary": "Omen stands on its tail to take off and land, then tips over and cruises on its wing. Anduril and EDGE of the United Arab Emirates unveiled it in November 2025, after Anduril had flown smaller demonstrators since 2020. An engine makes the electricity for its two propellers, with a powertrain from Archer Aviation. It stands about 3 m tall, and the first 50 are for a customer in the Emirates.",
+      "published": {
+        "height_m": 3,
+        "sources": [
+          "https://www.twz.com/air/anduril-unveils-omen-hybrid-electric-tail-sitter-vtol-drone",
+          "https://www.defensenews.com/global/mideast-africa/2025/11/13/anduril-uaes-edge-unveil-transformer-drone-for-hovering-fast-flight/"
+        ]
+      },
+      "assumed": "Cruise 55 m/s (198 km/h), 10 h endurance at cruise, mission altitude 700 m and a 5.5 x 4 km survey of 5 lanes 1 km apart",
+      "cruise_ms": 55,
+      "lines": [
+        "airframe = tailsitter",
+        "wing_speed = 55",
+        "wing_bank = 35",
+        "wing_accel = 2.5",
+        "cruise_speed = 10",
+        "altitude = 700",
+        "survey = 750 -2000 6250 2000",
+        "survey_spacing = 1000",
+        "fence_radius = 9500",
+        "comm_range = 11500",
+        "coop_range = 2500",
+        "duration = 3000",
+        "battery_drain_hover = 0.008333",
+        "battery_drain_speed2 = 0",
+        "battery_drain_wing = 0.002778"
+      ]
+    },
+    {
+      "id": "roadrunner",
+      "debut": {"year": 2023, "basis": "Public unveiling", "source": "https://www.twz.com/roadrunner-reusable-anti-air-interceptor-breaks-cover"},
+      "name": "Roadrunner",
+      "maker": "Anduril",
+      "summary": "Anduril unveiled the Roadrunner in December 2023. Two small turbojets with swivelling nozzles lift it straight out of its box, and if it is not needed it comes back and lands on four folding legs. It is about as tall as a person and made to meet drones and cruise missiles in the air. U.S. Navy destroyers have carried it.",
+      "published": {
+        "length_m": [
+          1.5,
+          1.8
+        ],
+        "sources": [
+          "https://designation-systems.net/dusrm/app4/roadrunner.html",
+          "https://www.twz.com/roadrunner-reusable-anti-air-interceptor-breaks-cover"
+        ]
+      },
+      "assumed": "Cruise 140 m/s (504 km/h), a 2.0 km turn at 45° of bank, 2 h endurance at cruise, mission altitude 3000 m and a 14 x 13.2 km survey of 4 lanes 4.4 km apart",
+      "cruise_ms": 140,
+      "lines": [
+        "airframe = tailsitter",
+        "wing_speed = 140",
+        "wing_bank = 45",
+        "wing_accel = 4",
+        "cruise_speed = 10",
+        "altitude = 3000",
+        "survey = -7000 -6600 7000 6600",
+        "survey_spacing = 4400",
+        "fence_radius = 18500",
+        "comm_range = 22500",
+        "coop_range = 8800",
+        "duration = 2940",
+        "battery_drain_hover = 0.041667",
+        "battery_drain_speed2 = 0",
+        "battery_drain_wing = 0.013889"
+      ]
+    },
+    {
+      "id": "anvil",
+      "debut": {"year": 2019, "basis": "First public report", "source": "https://www.twz.com/30162/u-s-military-is-buying-these-small-interceptor-drones-to-knock-down-other-drones"},
+      "name": "Anvil",
+      "maker": "Anduril",
+      "summary": "Anvil is a quadcopter that stops other small drones by flying into them. Anduril showed the idea in 2019 as its Interceptor. It waits in a weatherproof launch box, finds its target with its own cameras, and a person confirms what it sees before it strikes.",
+      "published": {
+        "weight_lb": 11.6,
+        "sources": [
+          "https://www.anduril.com/anvil",
+          "https://defence-blog.com/u-s-steps-closer-to-fielding-autonomous-drone-interceptor/"
+        ]
+      },
+      "assumed": "Cruise 30 m/s (108 km/h), 0.25 h endurance at cruise, mission altitude 60 m and a 3 x 0.5 km survey of 6 lanes 0.1 km apart",
+      "cruise_ms": 30,
+      "lines": [
+        "airframe = multirotor",
+        "thrust_to_weight = 4",
+        "cruise_speed = 30",
+        "altitude = 60",
+        "survey = 200 -250 3200 250",
+        "survey_spacing = 100",
+        "fence_radius = 4500",
+        "comm_range = 5500",
+        "coop_range = 2500",
+        "duration = 2460",
+        "battery_drain_hover = 0.083333",
+        "battery_drain_speed2 = 0.00003086"
+      ]
+    },
+    {
+      "id": "altius600",
+      "debut": {"year": 2020, "estimated": true, "basis": "Early Army launch tests", "source": "https://www.army.mil/article-amp/234100/ccdc_aviation_missile_center_highlights_forward_launched_uas_technology"},
+      "name": "Altius-600",
+      "maker": "Anduril",
+      "summary": "The Altius-600 is shot out of a tube on a helicopter, a truck or another drone, then unfolds its wing, tail and propeller and flies on for four hours or more. Area-I of Georgia designed it, and Anduril bought the company in 2021. In a test that year it dropped out of the weapons bay of an XQ-58A Valkyrie in flight. Its nose swaps between cameras, radio relays and other payloads.",
+      "published": {
+        "endurance_h": 4,
+        "range_km": 440,
+        "weight_kg": 12.25,
+        "sources": [
+          "https://designation-systems.net/dusrm/app4/altius.html",
+          "https://airforce-technology.com/projects/altius-600-small-unmanned-aircraft-system/"
+        ]
+      },
+      "assumed": "Cruise 30 m/s (108 km/h), from its published range and endurance, mission altitude 400 m and a 2.8 x 2 km survey of 5 lanes 0.5 km apart",
+      "cruise_ms": 30,
+      "lines": [
+        "airframe = vtol",
+        "wing_speed = 30",
+        "wing_bank = 35",
+        "wing_accel = 2",
+        "cruise_speed = 10",
+        "altitude = 400",
+        "survey = 350 -1000 3150 1000",
+        "survey_spacing = 500",
+        "fence_radius = 5000",
+        "comm_range = 6000",
+        "coop_range = 2500",
+        "duration = 3240",
+        "battery_drain_hover = 0.020833",
+        "battery_drain_speed2 = 0",
+        "battery_drain_wing = 0.006944"
+      ]
+    },
+    {
       "id": "mq9",
       "debut": {"year": 2001, "basis": "First flight"},
       "name": "MQ-9 Reaper",

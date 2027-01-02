@@ -42,7 +42,7 @@ test("rotors lean forward into the air, a wing banks into its turn, and a tail-s
 });
 
 test("each kind of scenario gets drones that fly the same way", () => {
-  assert.deepEqual(choices({ airframe: "tailsitter", rotors: 4 }), ["vbat", "xbat"]);
+  assert.deepEqual(choices({ airframe: "tailsitter", rotors: 4 }), ["vbat", "xbat", "omen", "roadrunner"]);
   assert.equal(choices({ airframe: "multirotor", rotors: 6 })[0], "vampire");
   for (const airframe of ["multirotor", "vtol"] as const) {
     const list = choices({ airframe, rotors: 4 });
