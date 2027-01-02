@@ -4,12 +4,16 @@ import type { Autopilot } from "./autopilot.ts";
 import { FlightSound } from "./beam-audio.ts";
 import { load, slung } from "./beam-bombs.ts";
 import type { Bombs } from "./beam-bombs.ts";
+import { sit } from "./beam-cabin.ts";
+import { read } from "./beam-displays.ts";
+import type { Readings } from "./beam-displays.ts";
 import { Chase, Craft, Flight } from "./beam-flight.ts";
 import type { Input, World } from "./beam-flight.ts";
 import type { Vec3 } from "./beam-model.ts";
 import { project } from "./beam-labels.ts";
 import { Race, Rings, best, clock, haunt, keep, leaders, lineUp } from "./beam-race.ts";
 import type { Board, Course, Run } from "./beam-race.ts";
+import { picture } from "./beam-scene.ts";
 import type { BeamScene, Shot } from "./beam-scene.ts";
 import { direction } from "./compass.ts";
 import { drawPFD } from "./hud.ts";
@@ -61,6 +65,10 @@ export class Cockpit {
   auto: Autopilot | null = null;
   /** Over Florida Sim, what some jets carry. */
   bombs: Bombs | null = null;
+  /** Everyone else in the air, for the radar. */
+  others: () => Flight[] = () => [];
+  /** The area from above, for the map in a jet's cockpit. */
+  private map: Readings["map"] = null;
   /** The last picture, to tell what a click in it points at. */
   private seen: Shot | null = null;
   private trigger = false;
@@ -291,7 +299,30 @@ export class Cockpit {
     if (!this.chase) return;
     this.craft.hidden = this.chase.first = first;
     $("eye").textContent = this.chase.first ? "Third person" : "First person";
-    $("sight").hidden = !this.chase.first;
+    if (first) sit(this.craft).catch((error) => console.warn("Looking from the nose", error));
+    this.settle();
+  }
+  /** Take the seat of a jet as soon as its cockpit is there. */
+  private settle() {
+    const { chase, craft } = this,
+      seat = craft.cabin?.eye ?? null;
+    chase!.seat = seat;
+    $("sight").hidden = !chase!.first || !!seat;
+    document.body.classList.toggle("seated", chase!.first && !!seat && !this.flight!.crashed);
+  }
+  /** Keep the instruments of the cockpit up to date. */
+  private instruments(flight: Flight, dt: number) {
+    const { scene, bombs, home } = this,
+      { area } = scene,
+      [x, y] = flight.p,
+      [lat, lon] = area.where(x, y),
+      [wide, high] = area.meta.size;
+    if (!this.map) {
+      const map = (this.map = { image: document.createElement("canvas") as CanvasImageSource, wide, high });
+      picture(area.path + "whole.webp").then((image) => (map.image = image), (error) => console.warn("The cockpit's map did not load", error));
+    }
+    const cabin = this.craft.cabin!;
+    cabin.update(read(flight, cabin.readings, dt, { lat, lon, home, hour: Number($<HTMLInputElement>("hour").value), map: this.map, ground: flight.surface(x, y, flight.p[2]), mark: bombs?.mark ?? null, others: this.others() }));
   }
   /** Let a bomb go. */
   drop() {
@@ -346,6 +377,7 @@ export class Cockpit {
     }
     $("crash").hidden = true;
     $("flight").hidden = true;
+    document.body.classList.remove("seated");
     this.changed();
     this.auto = this.flight = this.chase = this.craft.flight = this.ghost.flight = this.course = this.race = this.rings.race = null;
     this.keys.clear();
@@ -445,6 +477,8 @@ export class Cockpit {
       if ($("countdown").textContent !== text) $("countdown").textContent = text;
     }
     if ($<HTMLDetailsElement>("instruments").open) this.read(flight);
+    this.settle();
+    if (this.chase!.first && this.craft.cabin && !flight.crashed) this.instruments(flight, dt);
     const shot = (this.seen = this.chase!.shot(flight, aspect, dt));
     this.score(shot, dt);
     this.target(shot);
@@ -453,7 +487,7 @@ export class Cockpit {
     this.trigger = pressed;
     // The line lies on the horizon, wherever the nose points.
     const { forward, right, up, lens } = shot;
-    if (this.chase!.first)
+    if (this.chase!.first && !shot.seated)
       $("sight").style.transform = `translate(-50%,-50%) rotate(${-Math.atan2(-right[2], up[2])}rad) translateY(${((50 * lens[1] * forward[2]) / Math.hypot(up[2], right[2])).toFixed(2)}vh)`;
     return shot;
   }

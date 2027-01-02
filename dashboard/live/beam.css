@@ -140,6 +140,7 @@ body:not(.armed) #guide li.armed{display:none}
 #advice{z-index:2}
 #ghost{z-index:2;transform:translate(-50%,-130%);border-bottom:2px solid #73d9ff}
 #arrow{font-style:normal;font-size:20px;line-height:1.1;color:var(--accent)}
+.seated :is(#labels,#instruments,#mini){display:none} /* the cockpit has instruments and a map, and names of places would lie over them */
 #sight{position:absolute;top:50%;left:50%;width:220px;height:1px;background:linear-gradient(90deg,#fff 38%,#0000 38% 62%,#fff 62%);filter:drop-shadow(0 0 2px #000);transform:translate(-50%,-50%)}
 #sight i{position:absolute;left:50%;top:-3px;width:7px;height:7px;margin-left:-3.5px;border:1px solid #fff;border-radius:50%}
 .stick{display:none;position:absolute;bottom:190px;width:120px;height:120px;border:1px solid #ffffff80;border-radius:50%;background:#0b0b0c60;pointer-events:auto;touch-action:none}

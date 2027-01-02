@@ -358,6 +358,7 @@ function fleet() {
   $("compete").onclick = () => cockpit.choose(true);
   const landmark = (name: string) => spot(...LANDMARKS.find((l) => l.name === name)!.at);
   people = new People(scene, world, AREA, landmark, (p, distance) => visit({ target: p, yaw: goal.yaw, pitch: 0.3, distance }));
+  cockpit.others = () => [...people.pilots.values()].flatMap((pilot) => pilot.flight ?? []);
   if (FLORIDA) {
     const falls = (bombs = cockpit.bombs = new Bombs(scene, world, (at) => people.strike(at), (metres) => cockpit.sound.boom(metres)));
     people.struck = (at, ago) => {
@@ -393,9 +394,9 @@ function listen() {
     if (!was) return;
     const [dx, dy] = [e.clientX - was[0], e.clientY - was[1]];
     if (cockpit.chase) {
-      // In flight a drag looks round the aircraft.
-      cockpit.chase.around -= dx * 0.006;
-      cockpit.chase.above = clamp(cockpit.chase.above + dy * 0.004, -0.3, 1.4);
+      // In flight a drag looks round the aircraft, or round its cockpit.
+      cockpit.chase.held = true;
+      cockpit.chase.drag(dx, dy);
       held.set(e.pointerId, [e.clientX, e.clientY]);
       return;
     }
@@ -409,14 +410,17 @@ function listen() {
     else turn(-dx * 0.005, dy * 0.004);
     held.set(e.pointerId, [e.clientX, e.clientY]);
   });
-  for (const type of ["pointerup", "pointercancel"] as const) canvas.addEventListener(type, (e) => held.delete(e.pointerId));
+  for (const type of ["pointerup", "pointercancel"] as const) canvas.addEventListener(type, (e) => {
+    held.delete(e.pointerId);
+    if (cockpit.chase && !held.size) cockpit.chase.held = false;
+  });
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   // The names lie over the map, and scrolling on one zooms too.
   for (const layer of [canvas, $("labels"), $("pilots")])
     layer.addEventListener("wheel", (e) => {
       e.preventDefault();
       const factor = Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * 0.0012);
-      if (cockpit.chase) cockpit.chase.away = clamp(cockpit.chase.away * factor, 1.3, 14);
+      if (cockpit.chase) cockpit.chase.zoom(factor);
       else zoom(factor);
     }, { passive: false });
   addEventListener("keydown", (e) => {

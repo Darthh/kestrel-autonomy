@@ -22,6 +22,7 @@ import fine_anvil
 import fine_asia
 import fine_bombs
 import fine_cameras
+import fine_cockpits
 import fine_deltas
 import fine_f15
 import fine_f16
@@ -66,7 +67,7 @@ palette = {
     **fine_reaper.PALETTE,
 }
 ANDURIL = (fine_fury, fine_omen, fine_roadrunner, fine_anvil, fine_altius)
-FIGHTERS = (fine_f16, fine_f35, fine_f15, fine_hornets, fine_bombs)  # and what they drop over Florida Sim
+FIGHTERS = (fine_f16, fine_f35, fine_f15, fine_hornets, fine_cockpits, fine_bombs)  # with what they drop over Florida Sim
 FINISH = {**fine_reaper.FINISH, **fine_models.FINISH}
 CLEAR = {}
 for _m in (*ANDURIL, *FIGHTERS):
