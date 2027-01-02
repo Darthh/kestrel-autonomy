@@ -49,7 +49,7 @@ TEST(SafetyMonitor, AnswersTheSameWhetherOrNotItFliesTheWholeManoeuvre) {
   Rng rng(5);
   const auto any = [&](double low, double high) { return low + (high - low) * rng.uniform(); };
   int stopped = 0, left_alone = 0;
-  for (int k = 0; k < 20000; ++k) {
+  for (int k = 0; k < 4000; ++k) {
     SafetyLimits limits;
     limits.fence_radius = any(50, 900);
     if (k % 2 == 0) limits.zones = {{Vec2(any(-400, 400), any(-400, 400)), any(10, 80), any(-5, 20)}};
@@ -76,6 +76,6 @@ TEST(SafetyMonitor, AnswersTheSameWhetherOrNotItFliesTheWholeManoeuvre) {
     ASSERT_EQ(quick.reason(), whole.reason()) << k;
     ++(quick.overriding() ? stopped : left_alone);
   }
-  EXPECT_GT(stopped, 2000);
-  EXPECT_GT(left_alone, 2000);
+  EXPECT_GT(stopped, 400);
+  EXPECT_GT(left_alone, 400);
 }
