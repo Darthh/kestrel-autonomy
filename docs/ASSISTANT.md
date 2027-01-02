@@ -25,7 +25,7 @@ Touching the controls takes them back at any time. It turns down questions that 
 | V-BAT Sim | yes, lands on the cutter | | | sea search, circles a contact |
 | The station | plans a survey from an order, launches it, sends a drone home | | | speed of time |
 
-It never drops bombs, marks targets or says where a hidden one is, and it does not fly races.
+It never drops bombs or fires missiles, marks targets or says where a hidden one is, and it does not fly races.
 
 - **Floors** come from measured heights, at 3.2 m a floor, so they can be off by one. The maps do not say what a building is used for. A *house* is one with a small footprint.
 - **What a place has** is known for 28 kinds, such as stadiums, piers, lighthouses, golf courses, marinas and helipads (`KINDS` in `kestrel-tools.ts`), in KestrelBeam, Florida Sim, Hormuz Sim and KestrelNav. Pools, shops and restaurants are not on the map.

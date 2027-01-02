@@ -34,6 +34,8 @@ export class Chart {
   declare view: MapView;
   /** Shown while there are any. */
   borders: Borders | null = null;
+  /** Ships to show, and the one that is aimed at. */
+  ships: () => { p: number[]; yaw: number; aimed: boolean }[] = () => [];
   /** Shared by all maps, the one used last at the end: null while a photo is on its way. */
   static photos = new Map<string, ImageBitmap | null>();
 
@@ -131,6 +133,27 @@ export class Chart {
       write(town.name, Math.max(room, Math.min(w - room, tx)), Math.max(9, Math.min(h - 9, ty)), font);
     }
 
+    for (const { p, yaw, aimed } of this.ships()) {
+      const [sx, sy] = [x(p[0]), y(p[1])];
+      if (sx < -4 || sx > w + 4 || sy < -4 || sy > h + 4) continue;
+      const long = Math.max(w < 300 ? 3.2 : 4.5, 159 * scale);
+      c.save();
+      c.translate(sx, sy);
+      c.rotate(yaw);
+      c.beginPath();
+      c.moveTo(0, -long);
+      c.lineTo(0.42 * long, -0.35 * long);
+      c.lineTo(0.42 * long, long);
+      c.lineTo(-0.42 * long, long);
+      c.lineTo(-0.42 * long, -0.35 * long);
+      c.closePath();
+      c.fillStyle = aimed ? "#ff3b2f" : "#ffb35c";
+      c.strokeStyle = "#000b";
+      c.lineWidth = 1;
+      c.stroke();
+      c.fill();
+      c.restore();
+    }
     drawArrow(c, mx, my, me.heading);
 
     const span = measure(view.size),

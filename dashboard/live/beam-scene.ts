@@ -1010,7 +1010,7 @@ export class BeamScene {
     gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[1]);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-    for (const [slot, size, type, normalized, offset] of [[0, 3, gl.FLOAT, false, 0], [1, 3, gl.BYTE, true, 12], [2, 2, gl.SHORT, false, 16], [3, 1, gl.UNSIGNED_BYTE, false, 20]] as [number, number, GLenum, boolean, number][]) {
+    for (const [slot, size, type, normalized, offset] of [[0, 3, gl.FLOAT, false, 0], [1, 3, gl.BYTE, true, 12], [2, 2, gl.SHORT, false, 16], [3, 1, gl.UNSIGNED_SHORT, false, 20]] as [number, number, GLenum, boolean, number][]) {
       gl.enableVertexAttribArray(slot);
       gl.vertexAttribPointer(slot, size, type, normalized, MARK_STRIDE, offset);
     }

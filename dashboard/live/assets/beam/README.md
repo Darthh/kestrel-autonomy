@@ -97,9 +97,11 @@ There is no lidar here. Pitched roofs are given to a share of the houses, trees 
 | Heights of buildings | The map's for 32,000 buildings in Dubai, among them nearly all towers. Others get that of mapped neighbours of like size, or a usual height |
 | Borders and territorial waters | The [Maritime Boundaries Geodatabase](https://www.marineregions.org/) |
 
-**Houses in Iran.** Open maps have 6,800 buildings in Bandar Abbas, a city of half a million. [`hormuz_infill.py`](../../../../tools/hormuz_infill.py) adds 347,000 plain houses along the residential streets that are mapped, where those lie as close as in a town. They are made up, and so are their heights.
+**Made-up houses.** Open maps have 6,800 buildings in Bandar Abbas, a city of half a million, and lack whole quarters in the Emirates and Oman. [`hormuz_infill.py`](../../../../tools/hormuz_infill.py) adds 588,000 plain houses along the residential streets that are mapped: in Iran where those lie as close as in a town, and elsewhere where the satellite sees houses that the map does not have. Their outlines and heights are made up.
 
-**Landmarks** ([`hormuz.py`](../../../../tools/beam_landmarks/hormuz.py)) are modelled by hand on mapped outlines at published heights, in less detail than San Diego's. Other towers over 95 m get a facade by rule. Every mosque on the map has domes and minarets, whose colours and number are made up. The airliners stand at the mapped gates and the cranes where OpenStreetMap has them. Ships, dhows and containers are made up, and so are the boats in the marinas and the rows of palms.
+**Roofs** take their colours from the satellite, which shows one in about one to three pixels: what differs from its surroundings is the roof's. Ten villa communities, such as the Springs, Jumeirah Islands and Arabian Ranches, have hipped roofs of tiles in the colour that photos show.
+
+**Landmarks** ([`hormuz.py`](../../../../tools/beam_landmarks/hormuz.py) and [`dubai.py`](../../../../tools/beam_landmarks/dubai.py)) are modelled by hand after photos, on mapped outlines at published heights. Other towers over 80 m get one of 16 looks by rule, out of those that are usual in their district. Every mosque on the map has domes and minarets, whose colours and number are made up. The airliners stand at the mapped gates and the cranes where OpenStreetMap has them. Ships, dhows and containers are made up, and so are the boats in the marinas and the rows of palms. `fleet.bin` holds the tankers, their wake and the missile, which the page moves ([`beam-tankers.ts`](../../beam-tankers.ts)).
 
 **Steep ground throws no shadow** here, as the cells of the ground would show in it. Its slopes are lit by the way they face.
 

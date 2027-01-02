@@ -1,13 +1,16 @@
-"""Houses for the Iranian towns of Hormuz Sim, where no open map has more than a few. They are made up: rows of plain houses along the
-residential streets that are mapped, where those lie as close together as in a town. build_hormuz.py adds them to Overture's buildings."""
+"""Houses for the Iranian towns of Hormuz Sim, where no open map has more than a few, and for the new quarters of the Emirates and Oman that it
+lacks. They are made up: rows of plain houses along the residential streets that are mapped, in Iran where those lie as close together as in a
+town, and elsewhere where the satellite saw houses beside them. build_hormuz.py adds them to Overture's buildings."""
 import itertools
 import math
 from concurrent.futures import ProcessPoolExecutor
 
+import cv2
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet
 import shapely
+from scipy.spatial import cKDTree
 
 import build_beam_city as city
 
@@ -17,6 +20,8 @@ STREETS = ("residential", "living_street", "unclassified", "tertiary", "secondar
 LINED = ("residential", "living_street", "tertiary")
 BLOCK = 2000                    # m on each side of what one process works through
 SETBACK = 2.2                   # m from the edge of the street to the wall
+SPECKLED = 9.0                  # how much lighter or darker pixels of 10 m are than those round them, on average, where houses stand
+TILED = (6.5, 5.5)              # roofs of red tiles are about as light as sand: that again, and how much redder or bluer the pixels are
 
 
 def iranian(x, y, iran):
@@ -25,14 +30,14 @@ def iranian(x, y, iran):
 
 def lots(job):
     """Outlines of houses on one block of the map, and how many floors each has."""
-    corner, lines, classes, walls, wet, dense = job
+    corner, lines, classes, walls, wet, dense, lined = job
     rng = np.random.default_rng(int(abs(corner[0]) * 7 + abs(corner[1])) % 2 ** 32)
     wide = np.array([city.ROADS.get(c, 8) / 2 for c in classes])
     roads = shapely.STRtree(lines)
     found, taken = [], [shapely.STRtree(walls)]
     fresh, cells = [], {}
-    for line, kind, half in zip(lines, classes, wide):
-        if kind not in LINED or line.length < 18:
+    for line, kind, half, here in zip(lines, classes, wide, lined):
+        if not here or kind not in LINED or line.length < 18:
             continue
         for side in (1, -1):
             at = rng.uniform(3, 9)
@@ -67,9 +72,21 @@ def lots(job):
     return fresh, found
 
 
-def add(cache, iran, away, back, half):
+def unmapped(lines, walls, seen, half):
+    """Which streets have houses in the satellite's picture, of 10 m a pixel, and none within 45 m on the map."""
+    speckle = lambda part: cv2.blur(np.abs(part - cv2.blur(part, (7, 7))), (9, 9))
+    light = speckle(np.asarray(seen[:, :, :3]).mean(2).astype(np.float32))
+    colour = speckle(seen[:, :, 0].astype(np.float32) - seen[:, :, 2])
+    built = (light > SPECKLED) | (light > TILED[0]) & (colour > TILED[1])
+    middles = shapely.get_coordinates(shapely.line_interpolate_point(lines[:, None], np.array([0.2, 0.5, 0.8]), normalized=True))
+    far, _ = cKDTree(shapely.get_coordinates(shapely.centroid(walls))).query(middles, distance_upper_bound=45)
+    row, col = (np.clip(v / 10, 0, len(light) - 1).astype(int) for v in (half - middles[:, 1], middles[:, 0] + half))
+    return (built[row, col] & ~np.isfinite(far)).reshape(-1, 3).sum(1) > 1
+
+
+def add(cache, iran, away, back, half, seen):
     """Write beam-building.parquet: Overture's buildings, kept as beam-building-overture.parquet, and these. `iran` is the country's land in
-    metres on the map, `away` and `back` turn degrees into those metres and the other way round."""
+    metres on the map, `away` and `back` turn degrees into those metres and the other way round, and `seen` is the picture from space."""
     first = cache / "beam-building-overture.parquet"
     if not first.exists():
         (cache / "beam-building.parquet").rename(first)
@@ -81,21 +98,24 @@ def add(cache, iran, away, back, half):
     some = np.isin(kinds, STREETS)
     kinds, lines = kinds[some], metres(shapely.from_wkb(np.array(rows["geometry"].to_pylist(), object)[some]))
     middle = shapely.get_coordinates(shapely.centroid(lines))
-    there = iranian(*middle.T, iran) & (np.abs(middle) < half).all(axis=1) & (shapely.get_type_id(lines) == 1)
-    kinds, lines = kinds[there], lines[there]
+    there = (np.abs(middle) < half).all(axis=1) & (shapely.get_type_id(lines) == 1)
+    kinds, lines, ours = kinds[there], lines[there], iranian(*middle[there].T, iran)
     walls = metres(shapely.from_wkb(np.array(table["geometry"].to_pylist(), object)))
-    walls = walls[iranian(*shapely.get_coordinates(shapely.centroid(walls)).T, iran)]
+    bare = ~ours & np.isin(kinds, ("residential", "living_street"))
+    bare[bare] = unmapped(lines[bare], walls, seen, half)
     water = pyarrow.parquet.read_table(cache / "beam-water.parquet", columns=["geometry"])
     water = metres(shapely.from_wkb(np.array(water["geometry"].to_pylist(), object)))
     water = shapely.make_valid(water[np.isin(shapely.get_type_id(water), (3, 6))])
     n = math.ceil(2 * half / CELL)
     long = np.zeros((n, n))
-    at = np.concatenate([shapely.get_coordinates(shapely.segmentize(line, 25)) for line in lines])
-    col, row = np.clip((at - (west, south)) // CELL, 0, n - 1).astype(int).T
+    cells = lambda some: np.clip((shapely.get_coordinates(shapely.segmentize(lines[some], 25)) - (west, south)) // CELL, 0, n - 1).astype(int).T
+    col, row = cells(ours)
     np.add.at(long, (row, col), 0.025)
     pad = np.pad(long, 1)
     round_ = sum(pad[1 + i:n + 1 + i, 1 + j:n + 1 + j] for i in (-1, 0, 1) for j in (-1, 0, 1)) / (9 * (CELL / 1000) ** 2)
     dense = np.pad(round_ > DENSE, 2)
+    col, row = cells(bare)
+    dense[row + 2, col + 2] = True
     trees = [shapely.STRtree(v) for v in (lines, walls, water)]
     jobs, span = [], BLOCK // CELL
     for r, c in itertools.product(range(0, n, span), repeat=2):
@@ -104,7 +124,7 @@ def add(cache, iran, away, back, half):
             box = shapely.box(*(corner - 60), *(corner + BLOCK + 60))
             near, hit, sea = (tree.query(box, predicate="intersects") for tree in trees)
             wet = shapely.union_all(shapely.intersection(water[sea], box)).buffer(6) if len(sea) else None
-            jobs.append((corner, lines[near], kinds[near], walls[hit], wet, np.pad(dense, 8)[r + 8:r + 8 + span + 4, c + 8:c + 8 + span + 4]))
+            jobs.append((corner, lines[near], kinds[near], walls[hit], wet, np.pad(dense, 8)[r + 8:r + 8 + span + 4, c + 8:c + 8 + span + 4], (ours | bare)[near]))
     with ProcessPoolExecutor(12) as pool:
         made = list(pool.map(lots, jobs, chunksize=4))
     shapes = np.array([s for fresh, _ in made for s in fresh])
@@ -126,4 +146,4 @@ def add(cache, iran, away, back, half):
             column = pa.nulls(len(shapes), field.type)
         columns.append(column)
     pyarrow.parquet.write_table(pa.concat_tables([table, pa.table(columns, schema=table.schema)]), cache / "beam-building.parquet")
-    print(f"{len(shapes)} houses made up in {len(jobs)} blocks of Iranian towns", flush=True)
+    print(f"{len(shapes)} houses made up in {len(jobs)} blocks", flush=True)

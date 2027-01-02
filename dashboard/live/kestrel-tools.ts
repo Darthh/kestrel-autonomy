@@ -81,7 +81,7 @@ export const SIMS = {
     tools: [...FLY, "find_buildings"],
   },
   hormuz: {
-    about: "Hormuz Sim: free flight in some 50 drones and fighter jets over a 3D map of 304 by 304 km round the Strait of Hormuz, from Bandar Abbas, Iran, over Qeshm and Hormuz Island, the shipping lanes and Oman's Musandam fjords to Ras Al Khaimah, Fujairah, Sharjah and a detailed Dubai. Aircraft with wings start over Dubai International Airport. Batteries and tanks never run down here, and time can run 1, 5, 10, 20 or 50 times faster.",
+    about: "Hormuz Sim: free flight in some 50 drones and fighter jets over a 3D map of 304 by 304 km round the Strait of Hormuz, from Bandar Abbas, Iran, over Qeshm and Hormuz Island, the shipping lanes and Oman's Musandam fjords to Ras Al Khaimah, Fujairah, Sharjah and a detailed Dubai. Aircraft with wings start over Dubai International Airport. Oil tankers sail through the strait. In this game the pilot can sink them with missiles (F, once locked on), bombs (B) or by crashing into them, and each one raises the price of oil by $2; you can fly there, but firing is the pilot's own task. Batteries and tanks never run down here, and time can run 1, 5, 10, 20 or 50 times faster.",
     tools: [...FLY, "find_buildings"],
   },
   ukraine: {

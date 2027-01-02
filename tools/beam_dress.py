@@ -112,7 +112,7 @@ class Tile:
     def dress(self):
         for home, shape in zip(self.homes, self.shapes):
             ring, base, top, *_ = home
-            if self.rng.random() < 0.97 and top - base > 2.2 and shape.area > 24 and not home[4]:
+            if self.rng.random() < 0.97 and top - base > 2.2 and shape.area > 24 and (not home[4] or self.where == GULF):
                 {CUBA: self.cuban, GULF: self.gulf}.get(self.where, self.floridian)(home, shape)
         return self.pack()
 
@@ -191,15 +191,15 @@ class Tile:
         """Flat roofs with their stair hut, water tanks and air conditioners, units on the walls of older blocks, shops under awnings, and oleanders
         round the villas."""
         ring, base, top, rise, _, seed = home
-        rng, high, size = self.rng, top - base, shape.area
+        seed, rng, high, size = int(seed), self.rng, top - base, shape.area
         villa = size < 700 and high < 11
         fronts = [w for w in self.walls(ring) if w[4] is not None]
         front = max(fronts, key=lambda w: w[3] - w[4]) if fronts else None
         if not rise and high > 2.8:
             turn = np.array(ring[1] - ring[0]) / max(0.1, math.dist(ring[0], ring[1]))
-            flat = [("stairhut", 0.8 if high > 5 and size > 90 else 0), ("cistern", 0.55), ("watertank", 0.5)] + [("rooftop", 0.85)] * (0 if villa else min(14, 1 + round(size / 300)))
+            flat = [("stairhut", 0.8 if high > 5 and size > 90 else 0), ("cistern", 0.55), ("watertank", 0.5)] + [("rooftop", 0.85)] * (0 if villa else min(44, 1 + round(size / 300)))
             if villa:
-                flat += [("condenser", 0.6)] * 2
+                flat += [("condenser", 0.6)] * 2 + [("dish", 0.35)]
             kept = []
             for (name, share), p in zip(flat, self.on_roof(shape, len(flat), 1.8 if villa else 2.6)):
                 if rng.random() < share and all(math.dist(p, q) > (3.0 if villa else 5.2) for q in kept):
@@ -213,6 +213,15 @@ class Tile:
                         if rng.random() < 0.3:
                             self.put("windowunit", a + along * u, out, base + f * high / floors, 1.0, 0.8)
         if villa:
+            if front and front[3] > 7 and 3.4 < front[4] < 15 and seed % 4:  # its wall by the street, with a gate, and a shade for the car behind
+                a, along, out, long, room, _ = front
+                edge, n = room - 0.9, int(long / 2 // 3.0) + 1
+                for k in range(-n, n + 1):
+                    if k:
+                        self.put("gardenwall", a + along * (long / 2 + 3.0 * k + math.copysign(0.7, k)) + out * edge, out, None, 1.0, 0.0, 0.1)
+                self.put("gateway", a + along * long / 2 + out * edge, out, None, 1.0, 0.0, 0.1)
+                if edge > 7 and rng.random() < 0.6:
+                    self.put("carshade", a + along * long * 0.8 + out * (edge - 3.4), out, None, 1.0, 0.0, 0.5)
             for a, along, out, long, _, _ in self.walls(ring):
                 for _ in range(rng.integers(0, 2) if long > 5 else 0):
                     self.put(("shrub", "shrub2", "flowers")[rng.integers(3)], a + along * rng.uniform(0, long) + out * rng.uniform(1.0, 2.0), (math.cos(seed), math.sin(seed)), None, rng.choice([0.9, 1.2, 1.5]), 0.0, 0.6)

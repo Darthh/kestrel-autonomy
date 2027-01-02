@@ -6,7 +6,7 @@ import numpy as np
 import shapely
 import shapely.affinity
 
-from . import kit, planes, skyline, wide, yard
+from . import dubai, kit, planes, skyline, yard
 from .airports import controltower, terminal
 from .civic import parapet, rect
 from .florida import highrise, smallest
@@ -31,43 +31,6 @@ CRANES = []
 
 # Dubai.
 
-def khalifa(city, x, y):
-    """Burj Khalifa (2010), 828 m: three wings round a core, each shorter at every ninth of its height, in turn, and the spire."""
-    shape = shapely.Polygon(city.outline(x, y, 1.0))
-    c = np.array(shape.centroid.coords[0])
-    reach = lambda d: shape.intersection(shapely.LineString([c, c + 200 * np.array([math.cos(math.radians(d)), math.sin(math.radians(d))])])).length
-    first = max(range(0, 120, 3), key=lambda d: sum(reach(d + 120 * k) for k in range(3)))
-    g = city.ground(*c)
-    wing = lambda long, half, turn: (np.vstack([[(0, -half), (long - half, -half)], circle(half, 8, long - half, 0, -75, 75), [(long - half, half), (0, half)]]) @ turned(turn)[:2, :2].T) + c
-    low, high = (Model(f"Burj Khalifa {part}", near=60000, clear=[ccw(np.asarray(shape.exterior.coords)[:-1])] if part == "lower" else []) for part in ("lower", "upper"))
-    for w in range(3):
-        turn, tops = first + 120 * w, [g] + [g + 78 + 19.2 * (3 * k + w) for k in range(9)]
-        for k, (z0, z1) in enumerate(zip(tops, tops[1:])):
-            ring = wing(50 - 4.3 * k, 9.6 - 0.28 * k, turn)
-            for m, a, b in ((low, z0, min(z1, g + 405)), (high, max(z0, g + 405), z1)):
-                if b > a:
-                    m.prism(ring, a, b, "burjglass", "steel", foot=g)
-                    m.solid(ring, a, b)
-                    with m.detail(1):
-                        skyline.fins(m, ring, a, b, 4.6, 0.35, "silver", 0.3)
-    for z in (74, 152, 230, 308, 386):  # the floors with the machines
-        for w in range(3):
-            k = sum(z > 78 + 19.2 * (3 * j + w) for j in range(9))
-            ring = shrink(wing(50 - 4.3 * k, 9.6 - 0.28 * k, first + 120 * w), -0.25)
-            low.loft([LEVEL(ring, g + z - 4), LEVEL(ring, g + z + 3)], "steel")
-    low.prism(circle(12.5, 18, *c, first), g, g + 405, "burjglass", foot=g, smooth=False)
-    for r0, r1, z0, z1 in ((12.5, 12.0, 405, 598), (9.5, 9.0, 598, 636), (7.0, 6.4, 636, 676), (4.6, 4.0, 676, 714), (2.7, 2.2, 714, 760), (1.3, 0.35, 760, 826)):
-        high.loft([LEVEL(circle(r0, 18, *c, first), g + z0), LEVEL(circle(r1, 18, *c, first), g + z1)], "burjglass" if z0 < 630 else "silver", z0 > 630, foot=g)
-        high.flat(circle(r1, 18, *c, first), g + z1, "steel")
-        high.solid(circle(max(r0, 1.5), 10, *c), g + z0, g + z1)
-    high.lathe([(0.3, g + 826), (0.5, g + 827), (0.1, g + 828)], "redlamp", 8, *c)
-    low.solid(circle(12.5, 10, *c), g, g + 405)
-    podium = circle(62, 40, *c)
-    low.prism(podium, g - 1, g + 5, "shopglass", "pale", foot=g)
-    yield low
-    yield high
-
-
 def fountain(city, x, y):
     """The Dubai Fountain on the lake at the foot of Burj Khalifa, at play."""
     m, g = Model("Dubai Fountain", near=3500), 0.5 + city.ground(x, y)
@@ -79,206 +42,6 @@ def fountain(city, x, y):
     for k in range(3):
         m.lathe([(0.8, g - 0.5), (1.3, g + 55), (0.2, g + 78)], "spray", 7, x - 20 + 20 * k, y)
     yield m
-
-
-def arab(city, x, y):
-    """Burj Al Arab (1999), 321 m: a sail of cloth between two wings that meet at the mast, on an island of its own."""
-    ring = city.outline(x, y, 1.0)
-    c, g = ring.mean(0), city.ground(x, y)
-    m = Model("Burj Al Arab", near=40000, clear=[ccw(ring)])
-    with m.at(*c, g, -37):
-        m.prism(circle(62, 40, 6, 0), -6, 3, "sandpale", "deckway")
-        front = lambda z: -30 + 74 * max(0.0, 1 - (z / 288) ** 2.3) ** 0.62
-        half = lambda z: 4 + 0.47 * (front(z) + 30)
-        zs = [3, 20, 45, 70, 95, 120, 145, 170, 195, 215, 232, 248, 262, 274, 282, 287]
-        wing = lambda f: [np.array([(-30, f * 4, z), (front(z), f * half(z), z)][::f]) for z in zs]
-        for f in (-1, 1):
-            m.loft(wing(f), "arabwall", closed=False, foot=3)
-        belly = lambda z: np.array([(front(z) + 0.42 * half(z) * math.cos(math.radians(a)), half(z) * math.sin(math.radians(a)), z) for a in np.linspace(-90, 90, 11)])
-        m.loft([belly(z) for z in zs], "sailcloth", True, closed=False)
-        m.loft([np.array([(-30, 4, z), (-30, -4, z)]) for z in zs], "waveglass", closed=False, foot=3)
-        for z in range(24, 280, 20):  # the seams of the cloth
-            with m.detail(1):
-                m.tube([p + (0.15, 0, 0) for p in belly(z)], 0.35, "steel", 4)
-        for f in (-1, 1):  # the frame outside
-            m.tube([(front(z) + 1.0, f * (half(z) + 3.2), z) for z in zs], [1.9 - 0.06 * k for k in range(len(zs))], "white", 8)
-            for z0, z1 in ((6, 78), (84, 152), (158, 218)):
-                a, b = (front(z0) + 1, f * (half(z0) + 3), z0), (-31, f * 6, z1)
-                m.beam(a, b, 2.2, 3.2, "white")
-                m.beam((-31, f * 6, z0), (front(z1) + 1, f * (half(z1) + 3), z1), 1.2, 1.8, "white")
-        m.tube([(-33, 0, 0), (-33, 0, 250), (-31, 0, 300), (-30, 0, 321)], [2.6, 2.2, 1.2, 0.4], "white", 10)
-        m.lathe([(0.4, 320), (0.1, 321.5)], "redlamp", 6, -30, 0)
-        m.box(-42, -30, -27, 27, 196, 203, "darkglass", "white", "white")  # the restaurant
-        pad = front(212) + 15
-        m.lathe([(3, 203), (12.2, 210), (12.2, 211.2)], "white", 28, pad, 0)
-        m.flat(circle(12.2, 28, pad, 0), 211.2, "cranegreen")
-        m.beam((front(200), -8, 200), (pad, -5, 208), 1.2, 1.6, "white")
-        m.beam((front(200), 8, 200), (pad, 5, 208), 1.2, 1.6, "white")
-        for z0, z1 in zip(zs[::3], zs[3::3] + [287]):
-            m.solid([(-32, -5), (front(z0), -half(z0)), (front(z0) + 0.35 * half(z0), 0), (front(z0), half(z0)), (-32, 5)], z0, z1)
-        m.solid(circle(2, 6, -32, 0), 0, 320)
-        m.solid(circle(62, 20, 6, 0), -6, 3)
-    yield m
-
-
-def wavehotel(city, x, y):
-    """Jumeirah Beach Hotel (1997): 275 m of blue glass in the shape of a breaking wave."""
-    ring = city.outline(x, y, 1.0)
-    c, turn, long, deep = box_of(ring)
-    g, m = city.ground(x, y), Model("Jumeirah Beach Hotel", near=15000, clear=[ccw(ring)])
-    half = max(long, 180) / 2
-    u = np.linspace(-half, half, 29)
-    t = (u + half) / (2 * half)
-    top = 34 + 70 * np.sin(np.pi * np.clip(t / 1.36, 0, 1)) ** 1.6
-    mid = 9 * np.sin(2.4 * np.pi * (t - 0.2))
-    with m.at(*c, g, turn):
-        for k in range(len(u) - 1):
-            a, b = (u[k], mid[k]), (u[k + 1], mid[k + 1])
-            for f, wall in ((-1, "waveglass"), (1, "hotelwhite")):
-                p, q = (a[0], a[1] + f * 9), (b[0], b[1] + f * 9)
-                face = [(*p, 0), (*q, 0), (*q, top[k + 1]), (*p, top[k])]
-                m.faces([face if f < 0 else [face[1], face[0], face[3], face[2]]], wall, u[k] + half, 0)
-            m.faces([[(a[0], a[1] - 10.5, top[k] + 0.3), (b[0], b[1] - 10.5, top[k + 1] + 0.3), (b[0], b[1] + 9.5, top[k + 1] + 0.3), (a[0], a[1] + 9.5, top[k] + 0.3)]], "white")
-            m.solid([(a[0], a[1] - 9), (b[0], b[1] - 9), (b[0], b[1] + 9), (a[0], a[1] + 9)], 0, float(max(top[k], top[k + 1])))
-        for k, f in ((0, 1), (len(u) - 1, -1)):
-            side = [(u[k], mid[k] + 9 * f, 0), (u[k], mid[k] - 9 * f, 0), (u[k], mid[k] - 9 * f, top[k]), (u[k], mid[k] + 9 * f, top[k])]
-            m.faces([side], "hotelwhite")
-    yield m
-
-
-def palmhotel(city, x, y):
-    """Atlantis, The Palm (2008): two wings of pink stone, joined high up over a pointed gate."""
-    ring = city.outline(x, y, 1.0)
-    c, turn, long, _ = box_of(ring)
-    g, m = city.ground(x, y), Model("Atlantis, The Palm", near=18000, clear=[ccw(ring)])
-    u = long / 2
-    with m.at(*c, g, turn):
-        for f in (-1, 1):
-            for a, b, high, deep in ((24, 74, 78, 14), (74, 102, 62, 13), (102, u, 44, 12)):
-                x0, x1 = sorted((f * a, f * b))
-                m.box(x0, x1, -deep, deep, -1, high, "atlantis", "atlantisroof")
-                m.solid(rect(x0, x1, -deep, deep), -1, high)
-                with m.detail(1):
-                    m.box(x0, x1, -deep - 0.8, deep + 0.8, high - 1, high + 0.4, "sandpale")
-            m.prism(circle(7.5, 12, f * 24, 0), -1, 92, "atlantis", foot=0)
-            m.lathe([(8.4, 92), (8.0, 93), (6.6, 99), (3.4, 106), (0.5, 112), (0.1, 121)], "atlantisroof", 12, f * 24, 0)
-            m.solid(circle(7.5, 8, f * 24, 0), 0, 106)
-        # The gate: an arch of 32 m, 58 m tall.
-        t = np.linspace(0, 1, 9)
-        arch = [(-16, 0)] + [(-16 + 16 * (1 - (1 - s) ** 1.9), 30 + 28 * s) for s in t] + [(16 - 16 * (1 - (1 - s) ** 1.9), 30 + 28 * s) for s in t[::-1][1:]] + [(16, 0)]
-        for v, f in ((-11, 1), (11, -1)):
-            outer = [(-20, v, 0), (20, v, 0), (20, v, 86), (-20, v, 86)]
-            inner_ = [(a, v, max(b, 0.01)) for a, b in arch]
-            m.poly(outer[::f], "atlantis", [inner_[::-1][::f]])
-        for (a, za), (b, zb) in zip(arch, arch[1:]):
-            m.faces([[(a, -11, za), (a, 11, za), (b, 11, zb), (b, -11, zb)]], "sandpale")
-        m.box(-20, 20, -11.5, 11.5, 86, 87, "sandpale", "atlantisroof")
-        m.solid(rect(-20, 20, -11, 11), 58, 87)
-        m.lathe([(4, 87), (3.2, 96), (0.3, 104)], "atlantisroof", 10)
-    yield m
-
-
-def royal(city, x, y):
-    """Atlantis The Royal (2023): blocks of terraces piled up like bricks, with a pool on the bridge between them."""
-    ring = city.outline(x, y, 1.0)
-    c, turn, long, _ = box_of(ring)
-    g, m = city.ground(x, y), Model("Atlantis The Royal", near=20000, clear=[ccw(ring)])
-    rng = np.random.default_rng(5)
-    with m.at(*c, g, turn):
-        for k, high in enumerate((112, 150, 185, 185, 146, 104)):
-            u, z = (k - 2.5) * long / 6.4, 0.0
-            while z < high:
-                up, shift = float(rng.uniform(20, 31)), float(rng.uniform(-5, 5))
-                z1 = min(high, z + up)
-                x0, x1, y0, y1 = u - 21 + shift, u + 21 + shift, -14 + shift * 0.6, 14 + shift * 0.6
-                m.box(x0, x1, y0, y1, z, z1 - 1.2, "royalwall", "pale", "pale")
-                m.solid(rect(x0, x1, y0, y1), z, z1)
-                for h in np.arange(z + 3.6, z1 - 2, 3.6):
-                    with m.detail(1):
-                        m.box(x0 - 1.4, x1 + 1.4, y0 - 1.4, y1 + 1.4, h - 0.25, h, "pale")
-                z = z1
-            m.flat(rect(u - 12, u + 12, -7, 7), high - 1.1, "pool")
-        m.box(-long / 13, long / 13, -11, 11, 92, 104, "royalwall", "deckway", "pale")
-        m.box(-long / 15, long / 15, -4, 4, 104, 104.3, "pool")
-        m.solid(rect(-long / 13, long / 13, -11, 11), 92, 105)
-    yield m
-
-
-def frame(city, x, y):
-    """The Dubai Frame (2018): 150 m tall and 95 m wide, in gold."""
-    ring = city.outline(x, y, 0.5)
-    c, turn, _, _ = box_of(ring)
-    g, m = city.ground(x, y), Model("Dubai Frame", near=20000, clear=[ccw(ring)])
-    with m.at(*c, g, turn):
-        for x0, x1, z0, z1 in ((-47.5, -34, 0, 150), (34, 47.5, 0, 150), (-34, 34, 137, 150)):
-            m.box(x0, x1, -4.6, 4.6, z0, z1, "frameskin", "gold", "gold")
-            m.solid(rect(x0, x1, -4.6, 4.6), z0, z1)
-        for v in (-4.75, 4.75):
-            for a, b in (((-47.5, 0), (-47.5, 150)), ((47.5, 0), (47.5, 150)), ((-34, 0), (-34, 137)), ((34, 0), (34, 137)), ((-47.5, 150), (47.5, 150)), ((-34, 137), (34, 137))):
-                m.beam((a[0], v, a[1]), (b[0], v, b[1]), 0.8, 0.8, "gold")
-        with m.detail(1):  # the rings on its skin
-            for v, f in ((-4.68, 1), (4.68, -1)):
-                for u in (-40.7, 40.7):
-                    for z in np.arange(8, 146, 13.0):
-                        for r in (5.6, 3.2):
-                            m.poly([(u + r * math.cos(a), v, z + r * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 14, endpoint=False)][::f], "goldtile" if r > 4 else "frameskin")
-                            v += 0.02 * (1 if f < 0 else -1)
-                        v = -4.68 if f > 0 else 4.68
-        m.box(-52, 52, -13, 13, -1, 7, "clearoffice", "pale")
-        m.solid(rect(-52, 52, -13, 13), -1, 7)
-    yield m
-
-
-def future(city, x, y):
-    """The Museum of the Future (2022): a ring of steel 77 m tall on a green hill, whose windows are lines of Arabic script."""
-    ring = city.outline(x, y, 1.0)
-    c, turn, _, _ = box_of(ring)
-    g, m = city.ground(x, y), Model("Museum of the Future", near=20000, clear=[ccw(ring)])
-    at = lambda t, s, out=0.0: ((26 + (11.5 + 2.2 * math.sin(t) + out) * math.cos(s)) * math.cos(t) + 2, (15.5 + out) * math.sin(s), 45 + (19 + (11.8 - 1.6 * math.sin(t) + out) * math.cos(s)) * math.sin(t))
-    with m.at(*c, g, turn):
-        m.loft([[(a * math.cos(t), b * math.sin(t), z) for t in np.linspace(0, 2 * math.pi, 40, endpoint=False)] for a, b, z in ((58, 42, -1), (50, 36, 6), (38, 27, 12), (24, 18, 15.5), (8, 6, 16.5))], "turf", True)
-        n, k = 48, 20
-        t, s = np.linspace(0, 2 * math.pi, n + 1), np.linspace(0, 2 * math.pi, k + 1)
-        m.faces([[at(t[i], s[j]), at(t[i + 1], s[j]), at(t[i + 1], s[j + 1]), at(t[i], s[j + 1])] for i in range(n) for j in range(k)], "museum", smooth=True)
-        rng = np.random.default_rng(7)
-        with m.detail(1):  # the script: strokes that run round the ring in lines
-            for side in (1, -1):
-                for lane in range(7):
-                    s0, a = side * (math.pi * (0.2 + 0.1 * lane)), 0.0
-                    while a < 2 * math.pi:
-                        long, wide_ = rng.uniform(0.03, 0.16), rng.uniform(0.02, 0.075)
-                        bend = rng.uniform(-0.06, 0.06)
-                        q = [at(a, s0 - wide_, 0.07), at(a + long, s0 - wide_ + bend, 0.07), at(a + long, s0 + wide_ * 0.5 + bend, 0.07), at(a, s0 + wide_, 0.07)]
-                        m.faces([q], "script")
-                        if rng.random() < 0.4:
-                            q = [at(a + long * 0.4, s0 - 0.15, 0.07), at(a + long * 0.4 + 0.025, s0 - 0.15, 0.07), at(a + long * 0.4 + 0.025, s0 + 0.1, 0.07), at(a + long * 0.4, s0 + 0.1, 0.07)]
-                            m.faces([q], "script")
-                        a += long + rng.uniform(0.02, 0.07)
-        for a0 in np.linspace(0, 2 * math.pi, 13)[:-1]:
-            u, _, z = at(a0 + 0.26, math.pi / 2)
-            m.solid(rect(u - 10, u + 10, -14, 14), z - 10, z + 10)
-        m.solid(circle(40, 16), -1, 14)
-    yield m
-
-
-def emirates(name, high, roof):
-    """One of the Emirates Towers (2000): a three-sided shaft with a slanted top and a spire."""
-    def build(city, x, y):
-        ring = smallest(city, x, y)
-        c, g = ring.mean(0), city.ground(x, y)
-        m = Model(name, near=20000, clear=[ring])
-        way = 90 if name.endswith("Office") else -90
-        plan = np.concatenate([circle(6.5, 5, *(c + 24 * np.array([math.cos(math.radians(way + 120 * k)), math.sin(math.radians(way + 120 * k))])), way + 120 * k - 55, way + 120 * k + 55) for k in range(3)])
-        m.prism(plan, g, g + roof, "emirates", foot=g)
-        skyline.fins(m, plan, g + 8, g + roof, 5.2, 0.5, "silver", 0.35)
-        tops = [g + roof + 46 * max(0.0, (p - c) @ np.array([math.cos(math.radians(way)), math.sin(math.radians(way))])) / 30 for p in plan]
-        m.loft([LEVEL(plan, g + roof), np.column_stack([plan, tops])], "emirates", foot=g)
-        m.poly(np.column_stack([plan, tops]), "silver")
-        tip = c + 24 * np.array([math.cos(math.radians(way)), math.sin(math.radians(way))])
-        m.tube([(*tip, g + roof + 30), (*tip, g + high)], [1.6, 0.25], "silver", 8)
-        m.solid(plan, g, g + roof + 20)
-        yield m
-    return build
 
 
 def cayan(city, x, y):
@@ -660,14 +423,6 @@ def hall(name, high, roof="whiteroof"):
     return build
 
 
-def atc(name, high):
-    def build(city, x, y):
-        m = Model(name, near=9000, clear=[circle(9, 10, x, y)])
-        controltower(m, x, y, city.ground(x, y), high, 6.0, "white", 12)
-        yield m
-    return build
-
-
 def hangars(city, x, y):
     """Emirates' hangars, of 110 m each, and aircraft on the stands before them."""
     for k, (lat, lon) in enumerate(((25.25544, 55.37987), (25.25633, 55.38047), (25.25456, 55.37923), (25.25244, 55.38295), (25.25400, 55.38015), (25.25297, 55.38202), (25.25348, 55.38109), (25.25361, 55.38539))):
@@ -989,14 +744,94 @@ def refinery(name):
 
 # Ships in the lanes through the strait, at anchor off the ports and bound for them: latitude, longitude, the way the bow points in degrees from east, and the kind.
 TRAFFIC = [
-    (26.600, 56.570, 200, "tanker"), (26.560, 56.420, 205, "box"), (26.480, 56.200, 212, "gas"), (26.390, 56.020, 214, "tanker"), (26.620, 56.700, 155, "bulk"), (26.300, 55.840, 212, "tanker"), (26.190, 55.630, 210, "box"),
-    (26.526, 56.497, 205, "box"), (26.513, 56.512, 25, "tanker"), (26.532, 56.476, 204, "gas"), (26.506, 56.488, 24, "bulk"), (26.500, 56.560, 335, "tanker"), (26.515, 56.420, 20, "tanker"), (26.440, 56.240, 30, "gas"), (26.340, 56.060, 33, "box"), (26.240, 55.870, 32, "tanker"), (26.400, 56.740, 300, "tanker"), (26.100, 55.640, 30, "bulk"),
-    (26.260, 56.850, 285, "box"), (26.050, 56.920, 280, "tanker"), (25.850, 56.900, 275, "gas"), (25.650, 56.880, 272, "tanker"), (26.180, 56.980, 100, "tanker"), (25.950, 57.020, 97, "box"), (25.720, 56.990, 95, "tanker"), (25.480, 56.930, 94, "bulk"),
-    (25.250, 56.520, 30, "tanker"), (25.230, 56.560, 35, "tanker"), (25.270, 56.600, 28, "tanker"), (25.200, 56.500, 33, "bulk"), (25.190, 56.580, 31, "tanker"), (25.300, 56.540, 30, "gas"), (25.150, 56.470, 36, "tanker"), (25.160, 56.540, 29, "tanker"),
-    (25.110, 56.520, 32, "bulk"), (25.320, 56.620, 34, "tanker"), (25.220, 56.640, 27, "tanker"), (25.100, 56.600, 30, "tanker"), (27.020, 56.000, 60, "bulk"), (27.000, 56.070, 55, "tanker"), (27.040, 56.180, 62, "box"), (26.990, 56.140, 58, "bulk"),
-    (27.070, 56.260, 57, "tanker"), (25.120, 54.930, 120, "box"), (25.150, 54.890, 125, "tanker"), (25.100, 54.860, 118, "bulk"), (25.180, 54.960, 122, "box"), (25.380, 55.240, 130, "tanker"), (25.420, 55.270, 126, "bulk"), (25.400, 55.310, 128, "tanker"),
-    (25.700, 55.200, 40, "box"), (25.620, 54.900, 35, "tanker"), (25.900, 55.300, 218, "gas"), (26.780, 55.960, 20, "dhow"), (26.300, 56.400, 340, "dhow"), (26.820, 56.420, 80, "dhow"), (25.500, 55.420, 50, "dhow"), (27.090, 56.380, 150, "dhow"),
+    (26.560, 56.420, 205, "box"), (26.480, 56.200, 212, "gas"), (26.620, 56.700, 155, "bulk"), (26.190, 55.630, 210, "box"),
+    (26.526, 56.497, 205, "box"), (26.532, 56.476, 204, "gas"), (26.506, 56.488, 24, "bulk"), (26.440, 56.240, 30, "gas"), (26.340, 56.060, 33, "box"), (26.100, 55.640, 30, "bulk"),
+    (26.260, 56.850, 285, "box"), (25.850, 56.900, 275, "gas"), (25.950, 57.020, 97, "box"), (25.480, 56.930, 94, "bulk"),
+    (25.200, 56.500, 33, "bulk"), (25.300, 56.540, 30, "gas"),
+    (25.110, 56.520, 32, "bulk"), (27.020, 56.000, 60, "bulk"), (27.040, 56.180, 62, "box"), (26.990, 56.140, 58, "bulk"),
+    (25.120, 54.930, 120, "box"), (25.100, 54.860, 118, "bulk"), (25.180, 54.960, 122, "box"), (25.420, 55.270, 126, "bulk"),
+    (25.700, 55.200, 40, "box"), (25.900, 55.300, 218, "gas"), (26.780, 55.960, 20, "dhow"), (26.300, 56.400, 340, "dhow"), (26.820, 56.420, 80, "dhow"), (25.500, 55.420, 50, "dhow"), (27.090, 56.380, 150, "dhow"),
 ]
+
+
+def tanker(m, long, wide, hull, deck, funnel):
+    """A large crude carrier, on the sea at z 0 with her bow to +x: a freighter's hull and bridge with the deck of a tanker."""
+    freighter(m, long, wide, "oil", hull, deck, 3)
+    a, b, up = long / 2, wide / 2, 5.5 + long * 0.022
+    x0, x1, top = -a * 0.93, -a * 0.68, up + 15.1
+    for f in (-1, 1):  # wings of the bridge, and the decks of the house as white edges
+        m.box(x1 - 5, x1 - 1, *sorted((f * b * 0.78, f * b * 0.99)), top - 0.3, top + 1.2, "coastwhite")
+        for z in np.arange(up + 2.9, top, 2.9):
+            m.box(x0 - 0.5, x1 + 0.9, *sorted((f * b * 0.78, f * b * 0.83)), z - 0.25, z + 0.1, "coastwhite")
+    m.box(x0 - a * 0.032, x0 + a * 0.052, -b * 0.305, b * 0.305, top - 1, top + 2.2, funnel)  # the band of her owner
+    with m.detail(1):
+        m.flat(circle(11, 24, a * 0.34, b * 0.42), up + 0.1, "shipgreen")  # where a helicopter may land
+        m.flat(circle(10, 24, a * 0.34, b * 0.42), up + 0.14, "craneyellow", [circle(9.2, 24, a * 0.34, b * 0.42)])
+        for w in (-3, 3):
+            m.box(a * 0.34 + w - 0.5, a * 0.34 + w + 0.5, b * 0.42 - 4.5, b * 0.42 + 4.5, up, up + 0.16, "coastwhite")
+        m.box(a * 0.34 - 3, a * 0.34 + 3, b * 0.42 - 0.5, b * 0.42 + 0.5, up, up + 0.16, "coastwhite")
+        for f in (-1, 1):  # the cranes for the hoses, amidships, and the pipes that cross the deck there
+            m.lathe([(1.0, up), (0.8, up + 12)], "craneyellow", 10, 6, f * b * 0.45)
+            m.beam((6, f * b * 0.45, up + 11.6), (26, f * b * 0.62, up + 13), 0.9, 1.1, "craneyellow")
+            for k in range(4):
+                m.tube([(-9 + 5 * k, 0, up + 1.9), (-9 + 5 * k, f * b * 0.9, up + 1.9), (-9 + 5 * k, f * b * 0.94, up + 1.0)], 0.4, ("steel", "rust")[k % 2], 7)
+            for x in np.arange(x1 + 6, a * 0.78, 12.0):  # the hatches of her tanks
+                m.lathe([(1.1, up), (1.1, up + 1.3), (0.2, up + 1.5)], "pale", 10, x, f * b * 0.74)
+            for x in np.linspace(x1 + 8, a * 0.66, 5):  # the frames that stiffen the deck
+                m.box(x, x + 0.5, *sorted((f * b * 0.1, f * b * 0.92)), up, up + 0.9, deck)
+            for x in (a * 0.8, a * 0.87):
+                m.lathe([(1.4, up + 1.6), (1.4, up + 3.2)], "dark", 10, x, f * 3.2)
+        m.box(x1 + 2, a * 0.8, -0.9, 0.9, up + 3.0, up + 3.2, "lath")  # the walkway over the pipes to the bow
+        for x in np.arange(x1 + 6, a * 0.8, 14.0):
+            m.beam((x, 0, up), (x, 0, up + 3), 0.3, 0.3, "steel")
+    with m.detail(2):
+        for f in (-1, 1):
+            rail = [(x, f * b * 0.97, up + 1.5) for x in np.linspace(-a * 0.62, a * 0.52, 2)]
+            m.tube(rail, 0.07, "coastwhite", 4)
+            for x in np.arange(-a * 0.62, a * 0.52, 4.0):
+                m.beam((x, f * b * 0.97, up + 0.3), (x, f * b * 0.97, up + 1.5), 0.09, 0.09, "coastwhite")
+
+
+def wake(m):
+    """The foam that a large ship leaves, with her stern at the origin and her bow 300 m ahead at +x."""
+    rng = np.random.default_rng(8)
+    for k in range(260):  # churned up by her screw
+        x = -300 * rng.random() ** 1.5 + 6
+        y, r = rng.normal(0, 4 + 9 * -x / 300) * (1 + 0.3 * (x < -150)), rng.uniform(1.4, 4.2) * (1 - 0.7 * -x / 300)
+        m.flat(circle(r, 6, x, y) if k % 2 else rect(x - 3 * r, x + 3 * r, y - r * 0.5, y + r * 0.5), 0.3 + 0.002 * k, "spray")
+    for f in (-1, 1):  # and turned over by her bow
+        for k in range(46):
+            s = k / 46
+            x, y = 288 - 420 * s, f * (8 + 62 * s ** 0.85)
+            r = (1.0 + 2.4 * rng.random()) * (1 - 0.75 * s)
+            m.flat(rect(x - 5 * r, x + 5 * r, y - r * 0.6, y + r * 0.6), 0.3, "spray")
+
+
+def missile(m):
+    """An anti-ship missile of 3.8 m with its nose to +x, such as the Harpoon. It is built upright and laid down."""
+    m.turn = np.array([[0.0, 0, 1], [0, 1, 0], [-1, 0, 0]])
+    m.lathe([(0.17, -1.9), (0.17, 1.35), (0.15, 1.6), (0.09, 1.82), (0.01, 1.92)], "jetwhite", 20)
+    for z0, z1, paint in ((-1.55, -1.5, "deckred"), (0.55, 0.62, "craneyellow"), (1.3, 1.34, "stackblack"), (-1.9, -1.8, "stackblack")):
+        m.lathe([(0.174, z0), (0.174, z1)], paint, 20)
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        u, v = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
+        for x0, x1, x2, x3, r in ((-0.35, 0.35, -0.2, -0.05, 0.46), (-1.85, -1.5, -1.85, -1.68, 0.42)):
+            plan = [(0.15, x0), (0.15, x1), (r, x3), (r, x2)]
+            for s in (-1, 1):
+                face = [(*(u * q + v * 0.008 * s), x) for q, x in plan]
+                m.faces([face[::s]], "jetwhite")
+
+
+def fleet():
+    """What sails through the strait, for fleet.bin: tankers in three liveries, their wake, and the missile that jets carry, each round its own
+    origin. The page moves them (dashboard/live/beam-tankers.ts)."""
+    made = []
+    for name, build in (("tanker 0", lambda m: tanker(m, 318.0, 58.0, "tankerblack", "deckred", "craneyellow")), ("tanker 1", lambda m: tanker(m, 318.0, 58.0, "tankerred", "shipgreen", "coastwhite")),
+                        ("tanker 2", lambda m: tanker(m, 318.0, 58.0, "navyblue", "deckred", "tankerred")), ("wake", wake), ("missile", missile)):
+        made.append(Model(name, "boat", near=3000))
+        build(made[-1])
+    return made
 
 
 def adrift(place):
@@ -1005,9 +840,7 @@ def adrift(place):
         x, y = place(lat, lon)
         m = Model(f"{kind} {k + 1}", "boat", near=16000)
         with m.at(x, y, 0.0, way):
-            if kind == "tanker":
-                freighter(m, 290.0 + 7 * (k % 5), 54.0, "oil", ("tankerblack", "tankerred", "navyblue")[k % 3], "deckred", k)
-            elif kind == "bulk":
+            if kind == "bulk":
                 freighter(m, 225.0, 32.0, "bulk", ("navyblue", "shipgreen")[k % 2], "deckred", k)
             elif kind == "box":
                 boxship(m, 320.0, 48.0, ("shipblue", "tankerblack", "shipgreen")[k % 3], k)
@@ -1021,9 +854,9 @@ def adrift(place):
 HOMES, GLASS = dict(balcony=3.2), dict(fins=(3.6, "silver"))
 # Where each stands and what builds it: build(city, x, y) in the metres of the square that is worked on.
 PLACES = [
-    ("Burj Khalifa", 25.19721, 55.27416, khalifa), ("Dubai Fountain", 25.19560, 55.27530, fountain), ("Burj Al Arab", 25.14131, 55.18535, arab), ("Jumeirah Beach Hotel", 25.14157, 55.19073, wavehotel),
-    ("Atlantis, The Palm", 25.13048, 55.11716, palmhotel), ("Atlantis The Royal", 25.13826, 55.12779, royal), ("Dubai Frame", 25.23546, 55.30037, frame), ("Museum of the Future", 25.21911, 55.28183, future),
-    ("Emirates Towers Office", 25.21758, 55.28238, emirates("Emirates Towers Office", 355.0, 262.0)), ("Emirates Towers Hotel", 25.21762, 55.28363, emirates("Emirates Towers Hotel", 309.0, 224.0)),
+    ("Burj Khalifa", 25.19721, 55.27416, dubai.khalifa), ("Dubai Fountain", 25.19560, 55.27530, fountain), ("Burj Al Arab", 25.14131, 55.18535, dubai.arab), ("Jumeirah Beach Hotel", 25.14157, 55.19073, dubai.wavehotel),
+    ("Atlantis, The Palm", 25.13048, 55.11716, dubai.palmhotel), ("Atlantis The Royal", 25.13826, 55.12779, dubai.royal), ("Dubai Frame", 25.23546, 55.30037, dubai.frame), ("Museum of the Future", 25.21911, 55.28183, dubai.future),
+    ("Emirates Towers Office", 25.21758, 55.28238, dubai.emirates("Emirates Towers Office", 355.0, 262.0, 90)), ("Emirates Towers Hotel", 25.21762, 55.28363, dubai.emirates("Emirates Towers Hotel", 309.0, 224.0, -90)),
     ("Cayan Tower", 25.08685, 55.14517, cayan), ("Ain Dubai", 25.08005, 55.12379, aindubai), ("One Za'abeel", 25.22738, 55.29190, zaabeel), ("Address Beach Resort", 25.07236, 55.12689, addressbeach),
     ("Address Sky View", 25.20146, 55.27066, joined("Address Sky View", ((25.20121, 55.27028), (25.20171, 55.27103)), (260.0, 236.0), 205, 219)),
     ("Dubai Opera", 25.19564, 55.27192, opera), ("Ski Dubai", 25.11740, 55.19830, skislope), ("Meydan Grandstand", 25.15726, 55.30138, meydan), ("Al Wasl Dome", 24.96085, 55.15074, wasl), ("Queen Elizabeth 2", 25.26229, 55.28098, liner),
@@ -1037,9 +870,15 @@ PLACES = [
     ("The Palm Tower", 25.11387, 55.13997, tower("The Palm Tower", 232.0, "hotelwhite", None, bands=(3.6, "white"))), ("Al Habtoor Tower", 25.18217, 55.25315, tower("Al Habtoor Tower", 345.0, "resident2", None, **HOMES)),
     ("Opera Grand", 25.19366, 55.27130, tower("Opera Grand", 288.0, "silverglass", None, bands=(3.8, "white"))), ("Millennium Tower", 25.19484, 55.26588, tower("Millennium Tower", 270.0, "resident", "needle", **HOMES)),
     ("21st Century Tower", 25.21096, 55.27613, tower("21st Century Tower", 255.0, "tanresident", "steps", **HOMES)), ("D1 Tower", 25.22694, 55.34347, tower("D1 Tower", 270.0, "bayblue", "steps", **HOMES)),
+    ("Address Downtown", 25.19429, 55.27861, dubai.address), ("Souk Al Bahar", 25.19477, 55.27660, dubai.soukbahar), ("National Bank of Dubai building", 25.26068, 55.31448, dubai.creekbank), ("Dubai Chamber", 25.25995, 55.31526, dubai.chamber),
+    ("Etisalat Al Kifaf", 25.23109, 55.29137, dubai.golfball("Etisalat Al Kifaf", 168.0, 9.0)), ("Etisalat Ajman", 25.39738, 55.47459, dubai.golfball("Etisalat Ajman", 46.0, 6.0, "lagoon")), ("The Opus", 25.18863, 55.26685, dubai.opus), ("DIFC Gate", 25.21456, 55.28116, dubai.gate),
+    ("Dubai World Trade Centre tower", 25.22762, 55.28879, dubai.tradecentre), ("Dusit Thani", 25.20622, 55.27296, dubai.dusit), ("Raffles Dubai", 25.22921, 55.32105, dubai.pyramid), ("Coca-Cola Arena", 25.20367, 55.26581, dubai.arena),
+    ("Madinat Jumeirah", 25.13344, 55.18574, dubai.windtowers("Wind towers of Madinat Jumeirah", 25.13344, 55.18574, 520)), ("Al Fahidi", 25.26370, 55.29980, dubai.windtowers("Wind towers of Al Fahidi", 25.2637, 55.2998, 170, 2, 0.8)),
+    ("Al Noor Mosque", 25.33481, 55.38715, dubai.grandmosque("Al Noor Mosque", 53, 2, 52.0, 7.0, 3)), ("Sharjah Mosque", 25.24085, 55.57056, dubai.grandmosque("Sharjah Mosque", 140, 2, 86.0, 13.5, 5)),
+    ("Sheikh Zayed Mosque, Fujairah", 25.12612, 56.32725, dubai.grandmosque("Sheikh Zayed Mosque, Fujairah", 145, 6, 90.0, 13.0, 5)), ("Central Souq", 25.34709, 55.38418, dubai.bluesouq),
     ("Concourse A", 25.24308, 55.37249, concourse("Concourse A", 40.0)), ("Concourse B", 25.24842, 55.36167, concourse("Concourse B", 43.0)), ("Concourse C", 25.25259, 55.35410, concourse("Concourse C", 30.0)),
     ("Concourse D", 25.25790, 55.34418, concourse("Concourse D", 27.0)), ("Terminal 1", 25.24921, 55.35281, hall("Terminal 1", 26.0)), ("Terminal 2", 25.26601, 55.35720, hall("Terminal 2", 18.0)),
-    ("Dubai Airport Tower", 25.24690, 55.35330, atc("Dubai Airport Tower", 87.0)), ("Emirates Engineering", 25.25400, 55.38015, hangars),
+    ("Dubai Airport Tower", 25.24690, 55.35330, dubai.controltower), ("Emirates Engineering", 25.25400, 55.38015, hangars),
     ("Dubai Creek", 25.26220, 55.30480, creek), ("Eye of the Emirates", 25.32280, 55.37560, sharjahwheel),
     ("Jebel Ali Port", 25.02500, 55.05000, lambda city, x, y: ()), ("Portuguese Castle", 27.10055, 56.45227, fortress("Portuguese Castle", 11.0, "redfort")), ("Khasab Fort", 26.19819, 56.24915, fortress("Khasab Fort", 9.0)),
     ("Fujairah Fort", 25.13863, 56.33715, fortress("Fujairah Fort", 12.0)), ("Al Fahidi Fort", 25.26307, 55.29726, fortress("Al Fahidi Fort", 8.0, "stucco2", 4.5)),
@@ -1054,7 +893,7 @@ def everything(city, half=4000):
         x, y = city.spot(lat, lon)
         if abs(x) < half and abs(y) < half:
             models += build(city, x, y)
-    for some in (gates, ports, tankfarm):
+    for some in (gates, ports, tankfarm, dubai.metro):
         models += some(city)
-    models += wide.towers(city, models, 95)
+    models += dubai.towers(city, models, 80)
     return models + list(mosques(city))

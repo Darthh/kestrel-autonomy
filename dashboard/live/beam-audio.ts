@@ -82,7 +82,9 @@ export class FlightSound {
     void this.context?.close();
     this.context = undefined;
     this.loops.clear();
-    this.last = -1;
+    this.motor = undefined;
+    this.was = "";
+    this.last = this.beeped = -1;
   }
 
   private play(name: string, volume: number, pitch: number, pan = 0) {
@@ -113,21 +115,127 @@ export class FlightSound {
     loop.pan.pan.setTargetAtTime(pan, ctx.currentTime, 0.08);
   }
 
+  /** A burst of noise of so many seconds, as `shape` makes it louder and softer. */
+  private noise(long: number, shape: (t: number) => number) {
+    const ctx = this.context!,
+      source = ctx.createBufferSource();
+    source.buffer = ctx.createBuffer(1, long * ctx.sampleRate, ctx.sampleRate);
+    const wave = source.buffer.getChannelData(0);
+    for (let i = 0; i < wave.length; i++) wave[i] = (2 * Math.random() - 1) * shape(i / ctx.sampleRate);
+    return source;
+  }
+  private get ready() {
+    return this.context?.state === "running";
+  }
+  /** A tone of a fighter's weapon system, now or a little later. */
+  private tone(pitch: number, seconds: number, volume: number, after = 0) {
+    const ctx = this.context!,
+      source = ctx.createOscillator(),
+      level = ctx.createGain(),
+      from = ctx.currentTime + after;
+    source.type = "square";
+    source.frequency.value = pitch;
+    level.gain.setValueAtTime(0, from);
+    level.gain.linearRampToValueAtTime(volume, from + 0.006);
+    level.gain.setValueAtTime(volume, from + seconds - 0.012);
+    level.gain.linearRampToValueAtTime(0, from + seconds);
+    source.connect(level).connect(ctx.destination);
+    source.start(from);
+    source.stop(from + seconds);
+  }
+  private beeped = -1;
+  private was = "";
+  /** What the seeker says: short beeps, faster and faster while it locks on, then a long tone, and a soft double beep for as long as it holds. */
+  seeker(state: "" | "locking" | "locked", share: number) {
+    if (!this.ready) return;
+    const now = this.context!.currentTime;
+    if (state === "locked" && this.was !== "locked") {
+      this.tone(1480, 0.55, 0.055);
+      this.beeped = now + 0.5;
+    } else if (state === "locking" && now - this.beeped > 0.26 - 0.17 * share) {
+      this.tone(930, 0.055, 0.045);
+      this.beeped = now;
+    } else if (state === "locked" && now - this.beeped > 1.25) {
+      this.tone(1480, 0.05, 0.022);
+      this.tone(1480, 0.05, 0.022, 0.1);
+      this.beeped = now;
+    }
+    this.was = state;
+  }
+  /** A missile leaves the rail: a crack, and a roar that draws away. */
+  launch() {
+    if (!this.ready) return;
+    const ctx = this.context!,
+      source = this.noise(2.6, (t) => Math.min(1, t * 90) * (0.9 * Math.exp(-1.5 * t) + 0.7 * Math.exp(-22 * t))),
+      band = ctx.createBiquadFilter(),
+      level = ctx.createGain();
+    band.type = "bandpass";
+    band.Q.value = 0.55;
+    band.frequency.setValueAtTime(2100, ctx.currentTime);
+    band.frequency.exponentialRampToValueAtTime(260, ctx.currentTime + 2.4);
+    level.gain.value = 1.5;
+    source.connect(band).connect(level).connect(ctx.destination);
+    source.start();
+  }
+  private motor?: { band: BiquadFilterNode; level: GainNode };
+  /** The motor of the nearest missile in the air, so many metres away and going away at so many m/s, or Infinity without one. */
+  roar(metres: number, away: number) {
+    if (!this.ready) return;
+    const ctx = this.context!;
+    if (!this.motor) {
+      if (metres === Infinity) return;
+      const source = this.noise(2, () => 1),
+        band = ctx.createBiquadFilter(),
+        level = ctx.createGain();
+      source.loop = true;
+      band.type = "bandpass";
+      band.Q.value = 0.8;
+      level.gain.value = 0;
+      source.connect(band).connect(level).connect(ctx.destination);
+      source.start();
+      this.motor = { band, level };
+    }
+    const { band, level } = this.motor;
+    // It stays faintly in the ear all the way to the target.
+    level.gain.setTargetAtTime(metres === Infinity ? 0 : 0.045 + 0.5 * Math.exp(-metres / 420), ctx.currentTime, 0.09);
+    band.frequency.setTargetAtTime(Math.max(140, (620 * 343) / (343 + Math.max(-250, away))), ctx.currentTime, 0.1);
+  }
+
+  /** A tanker full of oil blows up. This one is heard from far off, and sooner than sound would bring it. */
+  blast(metres: number) {
+    if (!this.ready || metres > 45_000) return;
+    const ctx = this.context!,
+      near = Math.exp(-metres / 9000),
+      at = ctx.currentTime + Math.min(1.6, metres / 343),
+      // Three explosions, and a rumble that rolls on.
+      source = this.noise(7, (t) => Math.min(1, t * 300) * (Math.exp(-4 * t) + 0.3 * Math.exp(-0.55 * t) + [0.8, 1.9].reduce((sum, s) => sum + (t > s ? 0.75 * Math.exp(-4.5 * (t - s)) : 0), 0))),
+      dull = ctx.createBiquadFilter(),
+      level = ctx.createGain(),
+      thump = ctx.createOscillator(),
+      deep = ctx.createGain();
+    dull.type = "lowpass";
+    dull.frequency.value = 130 + 1900 * near;
+    level.gain.value = 0.35 + 1.25 * near;
+    source.connect(dull).connect(level).connect(ctx.destination);
+    source.start(at);
+    thump.frequency.setValueAtTime(74, at);
+    thump.frequency.exponentialRampToValueAtTime(24, at + 1.3);
+    deep.gain.setValueAtTime(0, at);
+    deep.gain.linearRampToValueAtTime(0.3 + 0.6 * near, at + 0.02);
+    deep.gain.exponentialRampToValueAtTime(0.001, at + 2);
+    thump.connect(deep).connect(ctx.destination);
+    thump.start(at);
+    thump.stop(at + 2.1);
+  }
+
   /** An explosion so many metres away, when its sound gets here. */
   boom(metres: number) {
     const ctx = this.context;
     if (!ctx || ctx.state !== "running" || metres > 9000) return;
     const long = 3.2,
-      noise = ctx.createBuffer(1, long * ctx.sampleRate, ctx.sampleRate),
-      wave = noise.getChannelData(0);
-    for (let i = 0; i < wave.length; i++) {
-      const t = i / ctx.sampleRate;
-      wave[i] = (2 * Math.random() - 1) * (Math.exp(-7 * t) + 0.35 * Math.exp(-1.3 * t)) * Math.min(1, t * 400);
-    }
-    const source = ctx.createBufferSource(),
+      source = this.noise(long, (t) => (Math.exp(-7 * t) + 0.35 * Math.exp(-1.3 * t)) * Math.min(1, t * 400)),
       dull = ctx.createBiquadFilter(),
       level = ctx.createGain();
-    source.buffer = noise;
     dull.type = "lowpass"; // air takes the high notes first
     dull.frequency.value = Math.max(90, 1600 * Math.exp(-metres / 900));
     level.gain.value = Math.min(1.1, 260 / (metres + 160));

@@ -7,10 +7,13 @@ import { assist } from "./beam-kestrel.ts";
 import { BeamCamera } from "./beam-effects.ts";
 import { CITIES, LANDMARKS, Labels, TOWNS } from "./beam-labels.ts";
 import { Chart } from "./beam-map.ts";
+import { Missiles } from "./beam-missiles.ts";
 import { People } from "./beam-people.ts";
 import { COURSES } from "./beam-race.ts";
 import { BeamScene, LOADS } from "./beam-scene.ts";
 import type { Shot, View } from "./beam-scene.ts";
+import { Tankers } from "./beam-tankers.ts";
+import type { How, Ship } from "./beam-tankers.ts";
 import { drawCompass, wheeled } from "./compass.ts";
 import * as loading from "./loading.ts";
 import { LARGE } from "./beam-large.ts";
@@ -93,8 +96,13 @@ let scene: BeamScene,
   labels: Labels,
   cockpit: Cockpit,
   people: People,
-  /** Over Florida Sim some jets carry them. */
+  /** Over Florida Sim some jets carry them, and over Hormuz Sim all aircraft. */
   bombs: Bombs | undefined,
+  /** The oil tankers of Hormuz Sim, and what flies at them. */
+  tankers: Tankers | undefined,
+  missiles: Missiles | undefined,
+  /** Dollars for a barrel, as the server says, or as it has gone up here where there is none. */
+  price = 90,
   /** The map in the corner, and the large one. */
   mini: Chart,
   chart: Chart,
@@ -115,7 +123,7 @@ function fail(error: unknown) {
 }
 
 /** What lies over the picture, where no label goes. */
-const over = [$("where").parentElement!, $("people"), $("guide"), $("instruments"), $("mini"), $("compass")];
+const over = [$("where").parentElement!, $("people"), $("guide"), $("instruments"), $("mini"), $("compass"), $("oil")];
 // Draw only while something changes, so a still view costs nothing.
 function redraw() {
   if (!frame && scene) frame = requestAnimationFrame(tick);
@@ -158,6 +166,8 @@ function tick(now: number) {
   if (traffic && last) scene.clock! += dt;
   if (!still.matches && (traffic || flying)) scene.waveTime += dt;
   shown = shot;
+  tankers?.move(now);
+  if (missiles?.step(dt * (flying ? cockpit.haste : 1), cockpit.flight)) cockpit.say("New missiles on the rails", 4);
   if (bombs) {
     if (bombs.step(dt * (flying ? cockpit.haste : 1), now, cockpit.flight)) cockpit.say("New bombs on the racks", 4);
     bombs.prepare(shot);
@@ -177,7 +187,7 @@ function tick(now: number) {
   if (known !== (known = scene.shares.length)) labels.measure();
   labels.show(shot, canvas.clientWidth, canvas.clientHeight, over.map((e) => [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]));
   people.report(cockpit.flight?.crashed ? null : cockpit.flight, now);
-  last = moving || traffic || flying || near || led || bombs?.busy ? now : 0;
+  last = moving || traffic || flying || near || led || bombs?.busy || missiles?.busy || tankers?.busy ? now : 0;
   // Ten times a second is enough for the maps, and the last picture always counts.
   if (!last || now - mapped > 90) here(shot, now);
   bearings(shot);
@@ -188,7 +198,8 @@ function idle() {
   if (frame || !shown || document.hidden) return;
   people.move(performance.now(), 0.1, $("traffic").getAttribute("aria-pressed") === "true");
   bombs?.step(0, performance.now(), null);
-  if (people.show(shown, canvas.clientWidth, canvas.clientHeight) || bombs?.busy) redraw();
+  tankers?.move(performance.now());
+  if (people.show(shown, canvas.clientWidth, canvas.clientHeight) || bombs?.busy || tankers?.busy) redraw();
 }
 
 function resize() {
@@ -329,6 +340,7 @@ function charted() {
     }));
   mini = new Chart($<HTMLCanvasElement>("mini-map"), area, towns, BIG ? 24000 : 8000, redraw);
   chart = new Chart($<HTMLCanvasElement>("chart"), area, towns, area.meta.size[0], redraw);
+  if (tankers) for (const map of [mini, chart]) map.ships = () => tankers!.ships.map(({ id, p, yaw }) => ({ p, yaw, aimed: id === missiles?.target }));
   zoomable(mini, (factor) => mini.zoom(factor));
   // The wheel zooms about the pointer, the buttons and keys about oneself.
   zoomable(chart, (factor, e) => (e ? chart.zoom(factor, e.offsetX / chart.canvas.clientWidth - 0.5, (e.offsetY - chart.canvas.clientHeight / 2) / chart.canvas.clientWidth) : chart.zoomTo(factor, self())));
@@ -356,9 +368,57 @@ function charted() {
   }, true);
 }
 
+const STRIKES: Record<How, string> = { missile: "a missile strike on", bomb: "a bomb strike on", drone: "a drone strike on", jet: "a jet crashed into" };
+/** Say on the screen what oil costs, and why it went up. */
+function trade(now: number, how?: How, by = "") {
+  $("oil").hidden = false;
+  $("oil").querySelector("b")!.textContent = `$${now}`;
+  if (how) {
+    const box = $("bulletin"),
+      [what, why] = [...box.children];
+    what.textContent = `Oil prices: $${price} → $${now} (+$${now - price})`;
+    why.textContent = `Oil prices have gone up after ${STRIKES[how]} an oil tanker in the Strait of Hormuz${by && `, by ${by}`}.`;
+    box.hidden = true;
+    void box.offsetWidth; // it slides in again for each tanker
+    box.hidden = false;
+    clearTimeout(told);
+    told = window.setTimeout(() => (box.hidden = true), 9000);
+  }
+  price = now;
+}
+let told = 0;
+/** What happens to the tankers of Hormuz Sim, here and on the server. */
+function supply(ships: Tankers) {
+  document.body.classList.add("tankered");
+  const strike = (ship: Ship, how: How) => {
+    if (!ships.sink(ship.id, performance.now())) return;
+    redraw();
+    if (!people.sink(ship.id, how)) trade(price + 2, how);
+  };
+  bombs!.fleet = cockpit.fleet = ships;
+  bombs!.sunk = (ship) => strike(ship, "bomb");
+  cockpit.sunk = strike;
+  missiles = cockpit.missiles = new Missiles(scene, ships, (ship) => strike(ship, "missile"), (at) => {
+    bombs!.hit(at, performance.now());
+    people.strike(at);
+  });
+  people.sunk = (id, how, now, by) => {
+    ships.sink(id, performance.now()); // one's own has gone off already
+    trade(now, how, by);
+    redraw();
+  };
+  people.oil = (now, sunk) => {
+    for (const [id, ago] of sunk) ships.sink(id, performance.now() - ago);
+    trade(now);
+    redraw();
+  };
+  trade(price);
+}
+
 /** The hangar's aircraft fly over the detailed cities. The map's own camera waits meanwhile. */
 function fleet() {
-  const world = { half: half(), ground: (x: number, y: number) => scene.height(x, y), parts: (x: number, y: number) => scene.over(x, y), water: (x: number, y: number) => scene.wet(x, y) };
+  if (BIG?.tankers) tankers = new Tankers(scene, (metres) => cockpit.sound.blast(metres));
+  const world = { half: half(), ground: (x: number, y: number) => scene.height(x, y), parts: (x: number, y: number) => (tankers ? [...scene.over(x, y), ...tankers.over(x, y)] : scene.over(x, y)), water: (x: number, y: number) => scene.wet(x, y) };
   const begin = (hovers: boolean) => {
     const { at, heading } = BIG?.spawn ?? {};
     return at && !hovers ? { place: scene.area.place(...at), yaw: (heading! * Math.PI) / 180 } : { place: [goal.target[0], goal.target[1]] as [number, number], yaw: goal.yaw };
@@ -390,6 +450,7 @@ function fleet() {
       redraw();
     };
   }
+  if (tankers) supply(tankers);
   assist(scene, world, cockpit, () => [view.target[0], view.target[1]]);
   const inside = window !== top;
   for (const signIn of [$<HTMLAnchorElement>("sign-in"), $<HTMLAnchorElement>("enlist-link")]) {
@@ -496,6 +557,8 @@ function listen() {
       redraw();
     };
   new ResizeObserver(resize).observe(canvas);
+  // The K stands beside the list of pilots, however wide the names make it.
+  new ResizeObserver(() => $("people").parentElement!.style.setProperty("--people", `${$("people").offsetWidth ? $("people").offsetWidth + 8 : 0}px`)).observe($("people"));
 }
 
 /** Seconds after which people are let in whatever is still missing. */
@@ -551,6 +614,7 @@ try {
     .then(() => {
       status.hidden = true;
       bombs?.load().catch((error) => console.warn("Flying without bombs", error));
+      Promise.all([tankers?.load(), missiles?.load()]).then(redraw, (error) => console.warn("No tankers", error));
     })
     .catch(() => (status.textContent = "Some of the city did not load. Reload the page to try again."));
 } catch (error) {

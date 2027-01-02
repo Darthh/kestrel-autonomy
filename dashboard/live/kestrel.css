@@ -1,4 +1,4 @@
-/* Kestrel, the assistant: the K in a corner of every simulator, and its chat. A page places it with --kestrel-top and --kestrel-right, and
+/* Kestrel AI, the assistant: the K at the top of every simulator, to the left of what stands in the right corner, and its chat. A page places it with --kestrel-top and --kestrel-right, and
    keeps --kestrel-below free under the chat. */
 .kestrel{--k-line:var(--edge-hi,#ffffff38);--k-hot:var(--accent,#ff6a3d);position:fixed;z-index:60;top:var(--kestrel-top,16px);right:var(--kestrel-right,16px);display:grid;justify-items:end;gap:8px;width:min(372px,calc(100vw - 24px));color:#fff;font:400 14.5px/1.45 var(--sans);letter-spacing:0;text-align:left;text-shadow:none;pointer-events:none;user-select:text}
 .kestrel>*{pointer-events:auto}
@@ -37,6 +37,5 @@
 .kestrel form button{padding:0 17px;background:var(--k-hot);color:#110d0a;font-weight:600}
 .kestrel form button:hover{background:#ff9974}
 .kestrel.asking form button{opacity:.5}
-.kestrel .kestrel-small{padding:7px 14px 9px;color:#a5a5aa;font-size:12px;line-height:1.35}
-.kestrel .kestrel-small a{color:#ff9974}
+.kestrel .kestrel-sign{padding:7px 14px 9px;color:#ff9974;font-size:12px;line-height:1.35}
 @media(prefers-reduced-motion:reduce){.kestrel.asking .kestrel-k svg{animation:none}}

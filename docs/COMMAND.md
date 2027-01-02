@@ -274,13 +274,21 @@ Open [Hormuz Sim](https://kestrel-autonomy.com/live/#hormuz-sim) to the right of
 | The Emirates | Sharjah, Ajman, Umm Al Quwain, Ras Al Khaimah with Jebel Jais, and on the other coast Dibba, Khor Fakkan, Fujairah and its oil terminal, and Hatta |
 | Oman | The fjords of Musandam, Khasab with its castle, and Shinas |
 | Iran | Bandar Abbas with Shahid Rajaee Port and the refinery, Qeshm, Hormuz, Larak and Hengam, Minab, and the coast to Bandar Lengeh and Sirik |
-| The strait | The shipping lanes with tankers, container ships and gas carriers, ships at anchor off Fujairah, and the islands of Abu Musa, the Tunbs and Siri |
+| The strait | The shipping lanes with [oil tankers](#fly-the-strait-of-hormuz) that sail, container ships and gas carriers, ships at anchor off Fujairah, and the islands of Abu Musa, the Tunbs and Siri |
 
 There are two races: **Dubai Coast**, 26 km through the Dubai Frame, along the beaches and over the Palm to Atlantis, and **Musandam Fjords**, 18 km between cliffs.
 
 **Borders.** The large map (**M**) shows the waters of the Emirates, Oman and Iran to 12 nautical miles and the agreed lines between them. The waters round Abu Musa and the Tunbs, which Iran holds and the Emirates claim, are marked as disputed.
 
-**What is not real.** The ships, the aircraft at the gates, the containers and the parked cars are made up. No open map has more than a few buildings in Iran, so most houses there stand by rule along streets that are mapped. There are no bombs on this map. [How the map is built, and its limits](../dashboard/live/assets/beam/README.md#hormuz-sim)
+**Oil tankers.** About 80 sail in and out through the strait, and 13 lie at anchor. Everyone on a server sees the same ones in the same places, and the maps show them in orange. You can sink them in four ways:
+
+- **Missiles.** Jets carry four and large drones, such as the MQ-9, two. Point the nose at a tanker within 30 km, or select one. Yellow brackets close in on it with faster and faster beeps, and after 1.4 seconds they turn red with a long tone: it is locked. Press **F**, the **Missile** button or the second button of a gamepad. You hear the missile leave and its motor draw away, and the box counts the seconds until it hits. New missiles come 20 seconds after the last one.
+- **Bombs.** Every aircraft carries some here, and small drones carry small ones. Press **B** or the **Bomb** button while a tanker is locked and the bomb follows it. Without a lock, or when the locked one is out of a bomb's reach, bombs work as over [Florida](#fly-from-florida-to-havana).
+- **Crashing into one** with a drone or a jet.
+
+The tanker blows up, burns and goes down, and another sails in its place after 5 minutes. Each one that is hit raises the **price of oil**, which stands below the compass, by $2 for everyone on the server. It starts at $90 a barrel, and a notice says what it costs now and who hit the tanker with what. The price lasts for as long as someone is on the server. This is a game: the ships, the missile and the price are made up, and Kestrel's own simulator has nothing of the kind.
+
+**What is not real.** The ships, the aircraft at the gates, the containers and the parked cars are made up. No open map has more than a few buildings in Iran, so most houses there stand by rule along streets that are mapped. [How the map is built, and its limits](../dashboard/live/assets/beam/README.md#hormuz-sim)
 
 ## Fly San Diego without GPS
 

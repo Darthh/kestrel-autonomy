@@ -103,16 +103,16 @@ export async function converse(sim: SimName, history: Message[], question: strin
 export function kestrel<N extends SimName>(page: Sim<N>) {
   const box = document.createElement("section");
   box.className = "kestrel";
-  box.setAttribute("aria-label", "Kestrel, the assistant");
+  box.setAttribute("aria-label", "Kestrel AI, the assistant");
   box.innerHTML = `
-    <button type="button" class="kestrel-k" aria-expanded="false" aria-controls="kestrel-chat" title="Ask Kestrel" aria-label="Ask Kestrel">${K}</button>
+    <button type="button" class="kestrel-k" aria-expanded="false" aria-controls="kestrel-chat" title="Ask Kestrel AI" aria-label="Ask Kestrel AI">${K}</button>
     <p class="kestrel-news" role="status" hidden></p>
     <div id="kestrel-chat" hidden>
-      <div class="kestrel-head">${K}<strong>Kestrel</strong><span class="kestrel-left"></span><button type="button" aria-label="Close Kestrel" title="Close">×</button></div>
-      <ol role="log" aria-label="Chat with Kestrel"></ol>
+      <div class="kestrel-head">${K}<strong>Kestrel AI</strong><span class="kestrel-left"></span><button type="button" aria-label="Close Kestrel AI" title="Close">×</button></div>
+      <ol role="log" aria-label="Chat with Kestrel AI"></ol>
       <p class="kestrel-doing" hidden></p>
-      <form><input maxlength="${LONGEST}" autocomplete="off" enterkeyhint="send" placeholder="Fly somewhere, find or ask" aria-label="Message to Kestrel"><button>Send</button></form>
-      <p class="kestrel-small">AI. What you write goes to Anthropic. <a class="kestrel-sign" target="_blank" hidden>Sign in for more</a></p>
+      <form><input maxlength="${LONGEST}" autocomplete="off" enterkeyhint="send" placeholder="Fly somewhere, find or ask" aria-label="Message to Kestrel AI"><button>Send</button></form>
+      <a class="kestrel-sign" target="_blank" hidden>Sign in for more</a>
     </div>`;
   document.querySelector("main")!.append(box);
   const $ = <E extends HTMLElement = HTMLElement>(selector: string) => box.querySelector<E>(selector)!,
@@ -158,7 +158,7 @@ export function kestrel<N extends SimName>(page: Sim<N>) {
     input.focus();
   }
   function begin() {
-    line("reply", "I’m Kestrel. Tell me where to fly, what to find or when to land, or just say “cruise around”. Talk to me however you like.");
+    line("reply", "I’m Kestrel AI. Tell me where to fly, what to find or when to land, or just say “cruise around”. Talk to me however you like.");
     const ideas = document.createElement("li");
     ideas.className = "ideas";
     for (const idea of page.ideas) {

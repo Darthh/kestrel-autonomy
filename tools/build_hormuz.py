@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 import pyarrow.parquet
 import shapely
+import shapely.ops
 from scipy.spatial import cKDTree
 
 import beam_dress
@@ -351,6 +352,91 @@ def kinds(cache):
     return found
 
 
+# South, west, north and east of the communities whose villas wear tiled hipped roofs, and the colour of the tiles.
+TILED = [
+    (25.0480, 55.1500, 25.0850, 55.1990, (196, 158, 122)),  # Emirates Hills, the Springs, the Meadows and the Lakes
+    (25.0480, 55.1380, 25.0640, 55.1600, (186, 112, 82)),   # Jumeirah Islands
+    (25.0280, 55.1420, 25.0480, 55.1720, (184, 104, 76)),   # Jumeirah Park
+    (25.0300, 55.2450, 25.0720, 55.2850, (200, 166, 132)),  # Arabian Ranches
+    (25.0960, 55.1080, 25.1340, 55.1620, (196, 138, 104)),  # the fronds of Palm Jumeirah
+    (25.0300, 55.2000, 25.0480, 55.2300, (190, 128, 96)),   # Victory Heights
+    (24.9980, 55.1500, 25.0120, 55.1750, (188, 126, 96)),   # Green Community
+    (25.0120, 55.1850, 25.0300, 55.2150, (190, 134, 104)),  # Jumeirah Golf Estates
+    (25.6650, 55.7600, 25.7050, 55.8050, (192, 120, 88)),   # Al Hamra Village
+    (25.1650, 55.2350, 25.1830, 55.2560, (206, 178, 146)),  # Al Safa Park's villas
+]
+
+
+def tiled(x, y):
+    """The colour of the tiles at a point of the square, in metres east and south of its corner, or None."""
+    lon, lat = (float(v[0]) for v in city.convert(city.MAP, [x - city.WIDTH / 2], [city.HEIGHT / 2 - y], "EPSG:4326"))
+    return next((colour for s, w, n, e, colour in TILED if s < lat < n and w < lon < e), None)
+
+
+def tints(houses, seen):
+    """What colour each roof has. A pixel of 10 m holds a house and what lies round it, so that the roof differs from its surroundings more than
+    the pixel does, and is stronger in colour."""
+    if not houses:
+        return np.zeros((0, 3))
+    seen = seen.astype(np.float32)
+    round_ = cv2.blur(seen, (9, 9))
+    spots = np.array([part.representative_point().coords[0] for part in houses], np.float32) / 10 + 1.5
+    size = np.array([part.area for part in houses], np.float32)
+    grid = np.resize(spots, (-(-len(spots) // 1000), 1000, 2))  # OpenCV takes no more than 32,767 in a row
+    at = lambda picture: cv2.remap(picture, grid, None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).reshape(-1, 3)[:len(spots)]
+    sharp, soft = at(seen), at(cv2.blur(seen, (3, 3)))
+    near = np.where(size[:, None] > 900, soft, sharp)
+    full = np.clip(size / 260, 0.45, 1.0)[:, None]  # how much of its pixel a roof fills
+    roof = np.maximum(at(round_) + (near - at(round_)) / full, 20)
+    grey = np.maximum(roof.mean(1, keepdims=True), 1)
+    cast = np.median(roof / grey, axis=0)  # the sand in the air warms them all
+    roof = (grey * 1.1 + 6) * (roof / grey / cast) ** 1.45 * cast ** 0.85
+    rng = np.random.default_rng(len(houses))
+    own = np.array(base.ROOFS, np.float32)[rng.integers(0, len(base.ROOFS), len(houses))]
+    share = np.where(size < 500, 0.4, 0.16)[:, None]  # no two houses are alike, which 10 m a pixel does not show
+    roof = np.clip(roof * (1 - share) + own * share, (62, 62, 60), (240, 238, 232))
+    for k, part in enumerate(houses):
+        if 45 < size[k] < 900 and (tile := tiled(*part.representative_point().coords[0])):
+            roof[k] = roof[k] * 0.3 + np.array(tile) * (0.66 + 0.1 * rng.random())
+    return roof
+
+
+def halved(shape, deep=2):
+    """An outline in right angles as the rectangles that it is made of."""
+    rect = shape.minimum_rotated_rectangle
+    if deep == 0 or shape.area > 0.86 * rect.area:
+        return [shape]
+    ring, best = np.asarray(shape.exterior.coords)[:-1], None
+    for i, p in enumerate(ring):
+        before, after = ring[i - 1], ring[(i + 1) % len(ring)]
+        for q in (before, after):
+            way = (p - q) / max(1e-6, np.hypot(*(p - q)))
+            pieces = [s for s in shapely.ops.split(shape, shapely.LineString([p - way * 0.01, p + way * 200])).geoms if s.area > 12]
+            if len(pieces) == 2:
+                fit = sum(s.area for s in pieces) / sum(s.minimum_rotated_rectangle.area for s in pieces)
+                best = max(best or (0, None), (fit, pieces), key=lambda b: b[0])
+    return [part for piece in best[1] for part in halved(piece, deep - 1)] if best and best[0] > shape.area / rect.area + 0.04 else [shape]
+
+
+def hipped(parts, _):
+    """The parts of buildings, with hipped roofs on the villas of the tiled communities."""
+    found = []
+    for shape, low, top, plain, rise in parts:
+        high = top - low
+        if rise or plain or not 45 < shape.area < 900 or not 2.6 < high < 13 or not tiled(*shape.representative_point().coords[0]):
+            found.append((shape, low, top, plain, rise))
+            continue
+        for piece in halved(shapely.simplify(shape, 0.6)):
+            (_, size, _) = rect = cv2.minAreaRect(np.asarray(piece.exterior.coords, np.float32))
+            ring = shapely.Polygon(cv2.boxPoints(rect))
+            if min(size) > 3.4 and piece.area > 0.72 * size[0] * size[1] and min(ring.bounds) > 1 and max(ring.bounds) < base.SIDE * TILE - 1:
+                up = min(0.27 * min(size), 0.4 * high)
+                found.append((ring, low, max(low + 2.4, top - 0.4 * up), plain, up))
+            else:
+                found.append((piece, low, top - 0.5, plain, 0))
+    return found
+
+
 def painted(cache, square):
     """The photo of a square, with the fields of solar panels that are mapped one by one, the aprons of the airports and the runways."""
     picture = cuban_paint(cache, square)
@@ -457,7 +543,8 @@ def borders():
     data = dict(waters=[*(dict(name=name, rings=base.rings(near[name])) for name in COUNTRIES), dict(name="Abu Musa and the Tunbs", rings=base.rings(disputed))],
                 beyond=[dict(name=name, rings=base.rings(beyond[name])) for name in COUNTRIES], lines=[dict(between=names, points=np.rint(np.asarray(part.coords)).astype(int).ravel().tolist()) for names, part in lines])
     (base.DEST / "borders.json").write_text(json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
-    print(f"borders: {(base.DEST / 'borders.json').stat().st_size // 1024} KB, {len(lines)} lines", flush=True)
+    (base.DEST / "fleet.bin").write_bytes(hormuz.kit.pack(hormuz.fleet()))
+    print(f"borders: {(base.DEST / 'borders.json').stat().st_size // 1024} KB, {len(lines)} lines, and the tankers: {(base.DEST / 'fleet.bin').stat().st_size // 1024} KB", flush=True)
 
 
 def sources(cache):
@@ -467,7 +554,7 @@ def sources(cache):
         jobs = [pool.submit(base.overture, cache), pool.submit(base.streetmap, cache), pool.submit(granules, cache)]
         [job.result() for job in jobs]
     if not (cache / "beam-building-overture.parquet").exists():
-        hormuz_infill.add(cache, iran(), away, back, HALF)
+        hormuz_infill.add(cache, iran(), away, back, HALF, space(cache))
     base.sea(cache)
     with ThreadPoolExecutor(3) as pool:
         [job.result() for job in [pool.submit(ground, cache), pool.submit(cranes, cache), pool.submit(lambda: (overview(cache), space(cache)))]]
@@ -518,6 +605,7 @@ base.google = base.storeys = nothing
 base.BERTHS, base.canopies = berths, canopies
 base.cuba, base.overview, base.tone = space, overview, tone
 base.cuban_ground, base.store, base.borders = ground, store, borders
+base.TINT, base.roofed = tints, hipped
 base.kinds, base.tall, base.paint, base.build = kinds, tall, painted, build
 
 if __name__ == "__main__":

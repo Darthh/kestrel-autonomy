@@ -39,7 +39,7 @@ export interface LandmarkMesh {
 }
 /** What landmark-worker.ts tells the page: what there is, a landmark it asked for by its number, or what went wrong. */
 export type LandmarkNews = { materials: number[][]; places: Pick<Entry, "middle" | "near">[] } | { which: number; mesh: LandmarkMesh } | { error: string };
-/** Bytes a vertex: place (3 floats), normal (4 signed bytes), metres along and up the wall (2 shorts, 1/20 m), material. */
+/** Bytes a vertex: place (3 floats), normal (4 signed bytes), metres along and up the wall (2 shorts, 1/20 m), material (a short, too: Hormuz Sim has over 300). */
 export const MARK_STRIDE = 24;
 export const LEVELS = 3;
 
@@ -127,7 +127,7 @@ export function landmarkMesh({ materials, models }: Awaited<ReturnType<typeof re
           bytes[o + 14] = Math.round(127 * nz);
           shorts[o / 2 + 8] = short(level2 ? px - x : along[q] * scale + ((px - p[0]) * -ny) / flat + ((py - p[1]) * nx) / flat);
           shorts[o / 2 + 9] = short(level2 ? py - y : pz - foot - height * scale);
-          bytes[o + 20] = material;
+          shorts[o / 2 + 10] = material;
           if (smooth) {
             const o2 = 12 * q + 3 * k;
             const key = Math.round(corners[o2] * 50) * 73856093 + Math.round(corners[o2 + 1] * 50) * 19349663 + Math.round(corners[o2 + 2] * 50) * 83492791;

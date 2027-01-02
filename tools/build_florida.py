@@ -63,6 +63,7 @@ GOOGLE = "https://storage.googleapis.com/open-buildings-temporal-data/"
 EXTRACTS = ("https://download.geofabrik.de/north-america/us/florida-latest.osm.pbf", "https://download.geofabrik.de/central-america/cuba-latest.osm.pbf")
 # What is Cuban about the ground: the lowest land, how many houses have a pitched roof there and in Florida, one parked car in so many, the share of
 # palms, what lays boats at the docks, how uneven the ground's colour is at 2, 8 and 36 m, and the colours of flat concrete, tar, rust and tiles. build_hormuz.py has its own, as it has for all above.
+TINT = None                     # the colours of all roofs by their outlines and the satellite's picture, where that can tell them
 LOW, PITCHED, CARS, PALMS, BERTHS, ROUGH = 0.3, (0.1, 0.72), 4, 0.3, None, (7.0, 9.0, 6.0)
 ROOFS = [(178, 174, 166), (156, 152, 146), (196, 192, 184), (134, 130, 126), (168, 156, 140), (186, 178, 160), (150, 104, 82), (166, 116, 90), (142, 134, 128), (204, 202, 198)]
 # Bridges that rise for boats: where, how high the road runs there and what the map's data does not say, in metres.
@@ -711,9 +712,9 @@ def paint(cache, square):
                     cv2.polylines(picture, [spot(line.coords)], False, colour, max(1, round((wide + wider) * k)), cv2.LINE_AA, 4)
     roofs = np.array(ROOFS, float)
     houses = [part for r in city.overture("building") for part in shapely.get_parts(r["shape"]) if part.geom_type == "Polygon"]
-    shift = np.array([-1.6, -1.9])
+    shift, tints = np.array([-1.6, -1.9]), TINT(houses, part) if TINT else None
     for dark, some in ((True, houses), (False, houses)):
-        for part in some:
+        for n, part in enumerate(some):
             ring = np.asarray(part.exterior.coords)
             if ring.max() < 0 or ring.min() > SIDE * TILE:
                 continue
@@ -721,7 +722,8 @@ def paint(cache, square):
                 cv2.fillPoly(picture, [spot(ring + shift)], (74, 74, 72), cv2.LINE_AA, 4)
             else:
                 pick = int(abs(ring[0, 0] * 31 + ring[0, 1] * 17)) % 97
-                cv2.fillPoly(picture, [spot(ring)], tuple(float(v) for v in roofs[pick % len(roofs)] * (0.9 + 0.2 * (pick / 97))), cv2.LINE_AA, 4)
+                colour = roofs[pick % len(roofs)] if tints is None else tints[n]
+                cv2.fillPoly(picture, [spot(ring)], tuple(float(v) for v in colour * (0.9 + 0.2 * (pick / 97))), cv2.LINE_AA, 4)
     return picture
 
 

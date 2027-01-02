@@ -38,6 +38,8 @@
       </header>
       <canvas id="compass" aria-hidden="true"></canvas>
       <p id="status" role="status" hidden></p>
+      <p id="oil" title="What a barrel of oil costs on this server" hidden>Oil <b></b></p>
+      <div id="bulletin" role="status" hidden><strong></strong><span></span></div>
       <details id="people" hidden>
         <summary id="server">Pilots</summary>
         <ul id="roster"></ul>
@@ -88,6 +90,8 @@
             <li class="keys"><b><kbd>C</kbd></b>First or third person, in a fighter from its cockpit</li>
             <li class="keys"><b><kbd>M</kbd></b>Map of the area, scroll to zoom</li>
             <li class="keys hasty"><b><kbd>1</kbd>–<kbd>5</kbd></b>1, 5, 10, 20 or 50 times faster</li>
+            <li class="tankers"><b>Aim</b>Lock on to the tanker ahead, or select one</li>
+            <li class="keys missiled"><b><kbd>F</kbd></b>Fire a missile at the locked tanker</li>
             <li class="armed"><b>Click</b>Mark a target for the bombs</li>
             <li class="keys armed"><b><kbd>B</kbd></b>Drop a bomb</li>
             <li class="keys"><b><kbd>R</kbd></b>Restart</li>
@@ -115,6 +119,7 @@
         <div id="next" hidden><i id="arrow">▲</i><span id="away"></span></div>
         <div id="ghost" hidden></div>
         <div id="aim" hidden><i></i><span></span></div>
+        <div id="lock" hidden><i></i><span></span></div>
         <dl id="race" hidden>
           <div><dt>Rings</dt><dd id="ring"></dd></div>
           <div><dt>Time</dt><dd id="time"></dd></div>
@@ -144,6 +149,7 @@
         <div class="stick" id="stick-right" aria-hidden="true"><i></i></div>
         <div id="haste" role="group" aria-label="Speed of the simulation" hidden></div>
         <div class="deck">
+          <button type="button" id="fire" title="F" aria-label="Fire a missile" hidden>Missile <b id="missiles"></b></button>
           <button type="button" id="drop" title="B" aria-label="Drop a bomb" hidden>Bomb <b id="bombs"></b></button>
           <button type="button" id="eye" title="C">First person</button>
           <button type="button" data-map aria-pressed="false" title="M">Map</button>
