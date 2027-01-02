@@ -25,6 +25,8 @@ export const TANKERS = { area: "hormuz", count: 92 },
 /** Dollars for a barrel of oil on a new server, and how much each tanker that is hit adds. */
 export const OIL = 90,
   RISE = 2;
+/** Tankers that one visitor can sink in a minute: more than anyone who flies there hits. */
+export const FEATS = 15;
 /** ms for which a bomb's hole stays on the map, as in dashboard/live/beam-damage.ts; a test compares them. And the most holes that a server
  *  remembers, in all and of one visitor. */
 export const MEND = 300_000,
@@ -93,6 +95,8 @@ export class BeamServers {
   pace = new Map<Socket, [since: number, count: number]>();
   /** Where bombs went off on each server. shortcut: forgotten when the object sleeps, some seconds after the last word; store them if that shows. */
   holes = new Map<string, { at: number[]; since: number; visitor: string }[]>();
+  /** Who has hit a tanker in the last minute. */
+  feats: { visitor: string; since: number }[] = [];
 
   constructor(context: Context) {
     this.context = context;
@@ -153,6 +157,9 @@ export class BeamServers {
     if (!seat.oil || !Number.isInteger(id) || id < 0 || id >= TANKERS.count || !HOWS.includes(how)) return;
     const left = wrecks(seat.oil, now);
     if (left.some((wreck) => wreck.id === id)) return; // she lies on the ground already
+    this.feats = this.feats.filter(({ since }) => now - since < 60_000);
+    if (this.feats.filter(({ visitor }) => visitor === seat.visitor).length >= FEATS) return;
+    this.feats.push({ visitor: seat.visitor, since: now });
     const oil: Oil = { price: seat.oil.price + RISE, sunk: [...left.map(({ n }) => n), 100 * now + (id as number)] },
       news = JSON.stringify({ sunk: [id, how], price: oil.price, by: seat.name });
     for (const [socket, other] of this.seats) {

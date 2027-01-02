@@ -19,6 +19,8 @@ const OWN = 100,
   WIDE_STEP = 300;
 /** The coarse ground is drawn in blocks of this many of its cells a side, and so is the land around. */
 const BLOCK = 40,
+  /** Blocks on each side of a tract, which far off is drawn at once. */
+  TRACT = 4,
   WIDE_BLOCK = 20;
 /** The land around an area: a folder like its own. Both of San Diego's share one. */
 const AROUND: Record<string, string> = { florida: "florida-around", hormuz: "hormuz-around" };
@@ -307,6 +309,8 @@ export class BeamScene {
   declare patches: Map<number, { vao: WebGLVertexArrayObject; count: number }>;
   /** The coarse ground's blocks and those of the land around: first point, middle, and half the height they span. */
   declare blocks: { col: number; row: number; middle: Vec3; reach: number }[];
+  /** TRACT x TRACT blocks each, and those blocks. */
+  declare tracts: { col: number; row: number; middle: Vec3; reach: number; blocks: BeamScene["blocks"]; whole: boolean }[];
   declare outer: { col: number; row: number; middle: Vec3; reach: number }[];
   /** The skyline, which is always there, and with it the tiles that are loaded. */
   skyline: Share[] = [];
@@ -477,6 +481,15 @@ export class BeamScene {
       return found;
     };
     this.blocks = split(area.coarse, width / area.step + 1, area.step, BLOCK, -width / 2, height / 2);
+    const tract = TRACT * BLOCK,
+      [edge, foot] = [width / area.step, height / area.step],
+      inside = new Map<string, BeamScene["blocks"]>();
+    for (const block of this.blocks) {
+      const key = `${Math.floor(block.col / tract)} ${Math.floor(block.row / tract)}`;
+      if (!inside.get(key)?.push(block)) inside.set(key, [block]);
+    }
+    this.tracts = split(area.coarse, edge + 1, area.step, tract, -width / 2, height / 2).map((one) => (
+      { ...one, blocks: inside.get(`${one.col / tract} ${one.row / tract}`)!, whole: one.col + tract <= edge && one.row + tract <= foot }));
     this.outer = split(land, this.wide[0], this.wideStep, WIDE_BLOCK, -W / 2, H / 2 - area.meta.up).filter(
       ({ middle, reach }) => Math.abs(middle[0]) + reach > width / 2 || Math.abs(middle[1]) + reach > height / 2
     );
@@ -1028,8 +1041,9 @@ export class BeamScene {
     for (const { shape } of this.marks) {
       if (!shape?.mark) continue;
       const { middle, radius, near, levels } = shape.mark;
-      if (!seen(...middle, radius)) continue;
-      const away = Math.hypot(...middle.map((v, i) => v - eye[i])) - radius;
+      if (!seen(middle[0], middle[1], middle[2], radius)) continue;
+      const away = Math.hypot(middle[0] - eye[0], middle[1] - eye[1], middle[2] - eye[2]) - radius;
+      if (away > 1200 * radius) continue; // smaller than a pixel
       const level = casting === 1 ? 1 : away < 420 ? LEVELS : away < near ? 2 : 1;
       gl.bindVertexArray(shape.vao);
       gl.drawElements(gl.TRIANGLES, levels[level] - levels[0], gl.UNSIGNED_INT, 4 * levels[0]);
@@ -1071,10 +1085,12 @@ export class BeamScene {
       gl.uniform1i(this.programs.trees.at("palm"), kind);
       for (const { woods, part } of this.shares) {
         const { buffer, groves } = woods[kind];
-        if (groves.length) gl.uniform3fv(this.programs.trees.at("part"), frame(part));
+        let told = false;
         for (const grove of groves) {
           const { x, y, z, reach, first, count } = grove;
           if ((!casting && apart(shot, grove) > this.near) || !seen(x, y, z, reach)) continue;
+          if (!told) gl.uniform3fv(this.programs.trees.at("part"), frame(part));
+          told = true;
           const away = Math.hypot(x - eye[0], y - eye[1]);
           const { vao, corners } = crowns[casting === 1 || away >= 1400 ? 3 : away >= 650 ? 2 : away >= 420 ? 1 : 0];
           gl.bindVertexArray(vao);
@@ -1129,17 +1145,32 @@ export class BeamScene {
       side = (BLOCK * cell) / TILE; // tiles on each side of a block
     // On cliffs the corners of the ground's cells would show in its own shadow. There its slopes alone make it light or dark.
     const cliffs = casting > 0 && meta.maxM > 1500;
-    for (const { col, row, middle, reach } of cliffs ? [] : this.blocks) {
-      if (!seen(...middle, reach)) continue;
-      const away = Math.hypot(middle[0] - eye[0], middle[1] - eye[1], middle[2] - eye[2]) - reach;
-      // Where a tile has ground of its own, each is drawn by itself.
+    const off = (middle: Vec3, reach: number) => Math.hypot(middle[0] - eye[0], middle[1] - eye[1], middle[2] - eye[2]) - reach;
+    /** Whether none of a block's tiles has ground of its own, nor lies outside the area. */
+    const plain = (col: number, row: number) => {
       const [c, r] = [(col * cell) / TILE, (row * cell) / TILE];
-      const own = Array.from({ length: side * side }, (_, k) => [k % side, Math.floor(k / side)]).map(([i, j]) => (c + i < cols && r + j < rows ? this.quarters[(r + j) * cols + c + i] : undefined));
-      if (own.every((quarter) => quarter && quarter.plot < 0)) {
+      if (c + side > cols || r + side > rows) return false;
+      for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) if (this.quarters[(r + j) * cols + c + i].plot >= 0) return false;
+      return true;
+    };
+    const near: BeamScene["blocks"] = [];
+    for (const { col, row, middle, reach, blocks, whole } of cliffs ? [] : this.tracts) {
+      if (!seen(...middle, reach)) continue;
+      // So far off all its blocks would have the same coarse shape.
+      if (!casting && whole && off(middle, reach) > 12000 && blocks.every((block) => plain(block.col, block.row))) lay(BLOCK, 5, -1, [col, row, TRACT], coarse);
+      else near.push(...blocks);
+    }
+    for (const { col, row, middle, reach } of near) {
+      if (!seen(...middle, reach)) continue;
+      const away = off(middle, reach);
+      // Where a tile has ground of its own, each is drawn by itself.
+      if (plain(col, row)) {
         const step = casting || away < 6000 ? 1 : away < 12000 ? 2 : 4; // a coarser shape would throw shadows of its own
         lay(BLOCK / step, 5, -1, [col, row, step], coarse);
         continue;
       }
+      const [c, r] = [(col * cell) / TILE, (row * cell) / TILE];
+      const own = Array.from({ length: side * side }, (_, k) => [k % side, Math.floor(k / side)]).map(([i, j]) => (c + i < cols && r + j < rows ? this.quarters[(r + j) * cols + c + i] : undefined));
       own.forEach((quarter, k) => {
         if (!quarter || (side > 2 && !seen(quarter.x, quarter.y, quarter.z, TILE))) return;
         if (quarter.plot < 0) return lay(TILE / cell, 5, -1, [col + (TILE / cell) * (k % side), row + (TILE / cell) * Math.floor(k / side), 1], coarse);
@@ -1154,9 +1185,11 @@ export class BeamScene {
     }
     use(this.programs.city);
     for (const { pieces, part } of this.shares) {
-      gl.uniform3fv(this.programs.city.at("part"), frame(part));
+      let told = false; // most lie out of sight, and there are thousands
       for (const { x, y, z, reach, shape } of pieces) {
         if (!shape || !seen(x, y, z, reach)) continue;
+        if (!told) gl.uniform3fv(this.programs.city.at("part"), frame(part));
+        told = true;
         gl.bindVertexArray(shape.vao);
         gl.drawArrays(gl.TRIANGLES, 0, shape.count);
       }
@@ -1301,8 +1334,11 @@ export class BeamScene {
     const edge = lens.map((l) => Math.hypot(1, l));
     if (shot.seated) this.drawActors(use(0)); // first, so that no time goes into the city that the cockpit hides
     this.solids(0, use(0), shot, (x, y, z, reach) => {
-      const off = [x - eye[0], y - eye[1], z - eye[2]];
-      const [across, high, deep] = [right, up, forward].map((axis) => off[0] * axis[0] + off[1] * axis[1] + off[2] * axis[2]);
+      // In plain numbers: it runs ten thousand times a frame.
+      const [a, b, c] = [x - eye[0], y - eye[1], z - eye[2]],
+        deep = a * forward[0] + b * forward[1] + c * forward[2],
+        across = a * right[0] + b * right[1] + c * right[2],
+        high = a * up[0] + b * up[1] + c * up[2];
       return deep > -reach && Math.abs(across) * lens[0] - deep < reach * edge[0] && Math.abs(high) * lens[1] - deep < reach * edge[1];
     });
     this.drawMovers(use(0), eye[2]);

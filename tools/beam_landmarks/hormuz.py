@@ -800,11 +800,11 @@ def wake(m):
         y, r = rng.normal(0, 4 + 9 * -x / 300) * (1 + 0.3 * (x < -150)), rng.uniform(1.4, 4.2) * (1 - 0.7 * -x / 300)
         m.flat(circle(r, 6, x, y) if k % 2 else rect(x - 3 * r, x + 3 * r, y - r * 0.5, y + r * 0.5), 0.3 + 0.002 * k, "spray")
     for f in (-1, 1):  # and turned over by her bow
-        for k in range(46):
-            s = k / 46
-            x, y = 288 - 420 * s, f * (8 + 62 * s ** 0.85)
-            r = (1.0 + 2.4 * rng.random()) * (1 - 0.75 * s)
-            m.flat(rect(x - 5 * r, x + 5 * r, y - r * 0.6, y + r * 0.6), 0.3, "spray")
+        for k in range(170):
+            t = k / 170
+            x, y = 288 - 420 * t + rng.normal(0, 3), f * (8 + 62 * t ** 0.85 + rng.normal(0, 0.8 + 3 * t))
+            r = rng.uniform(0.5, 2.0) * (1 - 0.7 * t)
+            m.flat(circle(r, 5, x, y) if k % 3 else rect(x - 3 * r, x + 3 * r, y - r * 0.5, y + r * 0.5), 0.3 + 0.001 * k, "spray")
 
 
 def missile(m):

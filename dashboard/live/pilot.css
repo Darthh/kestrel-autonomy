@@ -325,8 +325,12 @@ a{color:var(--green)}
   #screen[data-drone=hornet] #sticks{bottom:36px}
 }
 
-/* The K takes the corner, beside the battery and over the sticks. */
-main{--kestrel-top:clamp(10px,2.4vh,24px);--kestrel-right:clamp(12px,1.6vw,26px);--kestrel-below:235px}
-.top.right{right:calc(clamp(12px,1.6vw,26px) + 58px)}
+/* The K stands to the left of the battery, over the sticks. */
+main{--kestrel-top:clamp(10px,2.4vh,24px);--kestrel-right:calc(clamp(12px,1.6vw,26px) + 124px);--kestrel-below:235px}
+.top.right{right:clamp(12px,1.6vw,26px)}
 @media(max-width:700px),(max-height:560px){main{--kestrel-below:90px}}
+@media(max-width:700px){
+  main{--kestrel-right:calc(clamp(12px,1.6vw,26px) + 62px)}
+  main:has(.kestrel-k[aria-expanded=true]){--kestrel-right:12px}
+}
 @media(max-width:700px){.right .battery{display:none}} /* the compass is close, and the share stands beside it */

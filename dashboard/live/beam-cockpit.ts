@@ -423,7 +423,7 @@ export class Cockpit {
       { u, v, z } = project(shot, at);
     if (z < 1 || u < 0 || u > 1 || v < 0 || v > 1) return;
     const far = Math.hypot(...at.map((c, i) => c - flight.p[i])),
-      inbound = missiles.flying.filter(({ target }) => target === ship.id).map(({ p, v: speed }) => Math.hypot(...p.map((c, i) => c - at[i])) / Math.max(200, Math.hypot(...speed))),
+      inbound = missiles.flying.filter(({ target }) => target === ship.id).map(({ p, v: speed, top }) => Math.hypot(...p.map((c, i) => c - at[i])) / Math.max(0.8 * top, Math.hypot(...speed))),
       // As wide as the ship looks, and never too small to see.
       size = Math.round(Math.max(34, Math.min(260, (190 * shot.lens[0] * $("city").clientWidth) / 2 / z)) * (missiles.locked ? 1 : 1.9 - (0.9 * missiles.held) / LOCKING));
     tag.hidden = false;

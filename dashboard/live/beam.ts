@@ -255,6 +255,13 @@ function visit(place: View) {
   redraw();
 }
 
+/** A view of the lanes, moved to the tanker that is nearest to it now. */
+function abeam(place: View): View {
+  const away = ({ p }: Ship) => Math.hypot(p[0] - place.target[0], p[1] - place.target[1]),
+    near = tankers?.ships.filter(({ sails }) => sails).sort((a, b) => away(a) - away(b))[0];
+  return near ? { ...place, target: [near.p[0], near.p[1], 20], yaw: near.yaw + 2.2 } : place;
+}
+
 function names() {
   // The label points at the tallest part of the building there.
   const roof = (x: number, y: number) => {
@@ -530,7 +537,7 @@ function listen() {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = name;
-    button.onclick = () => visit(place);
+    button.onclick = () => visit(name === "Shipping Lanes" ? abeam(place) : place);
     $("places").append(button);
   }
   // On a small screen the instructions wait until they are asked for.

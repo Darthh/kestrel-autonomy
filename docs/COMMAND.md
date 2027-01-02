@@ -270,7 +270,7 @@ Open [Hormuz Sim](https://kestrel-autonomy.com/live/#hormuz-sim) to the right of
 
 | Part | Holds |
 | --- | --- |
-| Dubai | Every building on the map, 390,000 in all, with Burj Khalifa, Burj Al Arab, both Atlantis hotels on the Palm, the Dubai Frame, the Museum of the Future, the Emirates Towers, Ain Dubai, the towers of the Marina and Downtown, the Creek with its dhows, Meydan, Expo City, the airport with its concourses and airliners, and Jebel Ali Port |
+| Dubai | Every building on the map, 390,000 in all, with Burj Khalifa, Burj Al Arab, both Atlantis hotels on the Palm, the Dubai Frame, the Museum of the Future, the Emirates Towers, Ain Dubai, the towers of the Marina, Downtown and Sheikh Zayed Road in the looks of their districts, the Opus, the DIFC Gate, Madinat Jumeirah and Al Fahidi with their wind towers, the golden metro stations, the Creek with its dhows, Meydan, Expo City, the airport with its concourses and airliners, and Jebel Ali Port |
 | The Emirates | Sharjah, Ajman, Umm Al Quwain, Ras Al Khaimah with Jebel Jais, and on the other coast Dibba, Khor Fakkan, Fujairah and its oil terminal, and Hatta |
 | Oman | The fjords of Musandam, Khasab with its castle, and Shinas |
 | Iran | Bandar Abbas with Shahid Rajaee Port and the refinery, Qeshm, Hormuz, Larak and Hengam, Minab, and the coast to Bandar Lengeh and Sirik |
@@ -288,7 +288,7 @@ There are two races: **Dubai Coast**, 26 km through the Dubai Frame, along the b
 
 The tanker blows up, burns and goes down, and another sails in its place after 5 minutes. Each one that is hit raises the **price of oil**, which stands below the compass, by $2 for everyone on the server. It starts at $90 a barrel, and a notice says what it costs now and who hit the tanker with what. The price lasts for as long as someone is on the server. This is a game: the ships, the missile and the price are made up, and Kestrel's own simulator has nothing of the kind.
 
-**What is not real.** The ships, the aircraft at the gates, the containers and the parked cars are made up. No open map has more than a few buildings in Iran, so most houses there stand by rule along streets that are mapped. [How the map is built, and its limits](../dashboard/live/assets/beam/README.md#hormuz-sim)
+**What is not real.** The ships, the aircraft at the gates, the containers and the parked cars are made up. No open map has more than a few buildings in Iran, and some new quarters of the Emirates are missing too, so the houses there stand by rule along streets that are mapped. [How the map is built, and its limits](../dashboard/live/assets/beam/README.md#hormuz-sim)
 
 ## Fly San Diego without GPS
 

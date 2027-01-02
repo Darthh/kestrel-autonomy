@@ -7,10 +7,12 @@ import { puffFragment, puffVertex } from "./beam-shaders.ts";
 import type { Ship, Tankers } from "./beam-tankers.ts";
 import { jets } from "./jets.ts";
 
-/** Metres within which a lock holds, seconds that it takes, and how far off the nose it may be, in radians, to begin and to last. */
+/** Metres within which a lock holds, for missiles and where there are only bombs, seconds that it takes, and how far off the nose it may be,
+ *  in radians, to begin and to last. */
 export const REACH = 30_000,
   LOCKING = 1.4;
-const AHEAD = 0.42,
+const SHORT = 6000,
+  AHEAD = 0.42,
   ASIDE = 0.8,
   /** Seconds until there are new missiles, and that one flies at most. */
   RELOAD = 20,
@@ -19,9 +21,9 @@ const AHEAD = 0.42,
   PUSH = 130,
   AGILE = 1.5,
   /** Metres between two puffs of smoke, seconds that each stays, and how many there may be. */
-  GAP = 13,
+  GAP = 7,
   LASTS = 7,
-  PUFFS = 2400;
+  PUFFS = 3200;
 /** How many missiles each aircraft carries: crewed jets four, and drones as large as a Predator two. */
 export const missiles = (flight: Pick<Flight, "id" | "size">) => (Object.hasOwn(jets, flight.id) ? 4 : flight.size > 6 ? 2 : 0);
 
@@ -132,7 +134,7 @@ export class Missiles implements Actor {
     this.held = 0;
     this.picked = !again;
   }
-  /** Keep the seeker on the tanker nearest to the nose. */
+  /** Keep the seeker on the tanker ahead. */
   seek(flight: Flight | null, dt: number) {
     const armed = flight && !flight.crashed && !flight.landed && (flight.bombs !== undefined || flight.missiles !== undefined);
     if (!armed) return void ((this.target = null), (this.held = 0));
@@ -140,7 +142,7 @@ export class Missiles implements Actor {
       off = ({ p }: Ship) => {
         const way = p.map((c, i) => c - flight.p[i]),
           far = length(way);
-        return far > REACH ? Infinity : Math.acos(Math.max(-1, Math.min(1, way.reduce((sum, c, i) => sum + c * forward[i], 0) / far)));
+        return far > (flight.missiles === undefined ? SHORT : REACH) ? Infinity : Math.acos(Math.max(-1, Math.min(1, way.reduce((sum, c, i) => sum + c * forward[i], 0) / far)));
       },
       // Drones that hover look wherever they are turned, and down.
       wide = flight.hovers ? 2 : 1,
@@ -151,7 +153,8 @@ export class Missiles implements Actor {
     }
     this.picked = false;
     this.held = 0;
-    const [best] = this.fleet.ships.map((ship) => ({ ship, off: off(ship) })).filter((s) => s.off < AHEAD * wide).sort((a, b) => a.off - b.off);
+    // The nearest to the nose, but rather a near one than one behind it.
+    const [best] = this.fleet.ships.map((ship) => ({ ship, off: off(ship), far: length(ship.p.map((c, i) => c - flight.p[i])) })).filter((s) => s.off < AHEAD * wide).sort((a, b) => a.off + a.far / 50_000 - b.off - b.far / 50_000);
     this.target = best?.ship.id ?? null;
   }
   /** Let one go. Gives back why not, or nothing. */

@@ -34,10 +34,12 @@ const SINKS = 80_000;
 export const RETURNS = 300_000;
 /** What goes off when one is hit: how far along the hull, how many seconds after the first, how large, and for how many seconds. */
 const BLASTS = [
-  { along: 0, after: 0, size: 4.4, life: 120 },
-  { along: -0.32, after: 0.8, size: 2.7, life: 16 },
-  { along: 0.34, after: 1.9, size: 3.1, life: 20 },
+  { along: 0, after: 0, size: 7.5, life: 130 },
+  { along: -0.33, after: 0.8, size: 4.6, life: 24 },
+  { along: 0.34, after: 1.9, size: 5.2, life: 30 },
 ];
+/** So large a fire moves more slowly than that of a truck, by this. */
+const SLOW = 1.7;
 /** Metres from the eye within which the tankers show, and their wakes and small parts. */
 const SEEN = 45_000,
   CLOSE = 5_000;
@@ -230,7 +232,7 @@ export class Tankers implements Actor {
       .slice(0, 6)
       .sort((a, b) => b.away - a.away);
     for (const { away, ...blast } of lit) {
-      explosion.draw(blast, use);
+      explosion.draw({ ...blast, since: blast.since / SLOW, life: blast.life / SLOW }, use);
       const [x, y, z] = blast.at, { size, since, life } = blast;
       if (away < 6000) heat.push({ from: [x, y, z + 2 * size], to: [x + 4 * size, y + 2 * size, z + 30 * size], wide: 3 * size, power: 0.4 * (1 - since / life) });
     }

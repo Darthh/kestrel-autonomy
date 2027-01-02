@@ -185,7 +185,13 @@ def wavehotel(city, x, y):
     c, turn, long, _ = box_of(ring)
     if math.sin(math.radians(turn)) * -1 + -math.cos(math.radians(turn)) < 0:  # its front, -y, towards the north-west
         turn += 180
-    g, m = city.ground(x, y), Model("Jumeirah Beach Hotel", near=15000, clear=[ccw(ring)])
+    # What stands against it has no height on the map: its foot, the conference centre and the tennis centre, all of them low.
+    low = [(city.outline(x + u, y + v, 0.5), high) for u, v, high in ((-2, 23, 7.0), (8, -15, 9.0), (7, -93, 19.0), (107, 49, 11.0))]
+    g, m = city.ground(x, y), Model("Jumeirah Beach Hotel", near=15000, clear=[ccw(ring), *(ccw(r) for r, _ in low)])
+    for r, high in low:
+        r = fine(ccw(r), 90)
+        m.prism(r, g - 0.5, g + high, "whitewall", "deckway", foot=g)
+        m.solid(r if len(r) < 24 else r[::2], g - 0.5, g + high)
     half = max(long, 230) / 2
     u = np.linspace(-half, half, 41)
     t = (u + half) / (2 * half)
@@ -281,46 +287,37 @@ def palmhotel(city, x, y):
 
 
 def royal(city, x, y):
-    """Atlantis The Royal (2023): terraces like a game of Jenga, highest at both ends, with an opening in the middle under the bridge that carries
-    the pool."""
-    ring = city.outline(x, y, 1.0)
-    c, turn, long, _ = box_of(ring)
-    flat = shapely.make_valid(shapely.Polygon(local(ring, c, turn)))
-    g, m = max(1.5, city.ground(x, y)), Model("Atlantis The Royal", near=20000, clear=[ccw(ring)])
-    rng = np.random.default_rng(5)
-
-    def centre(u):
-        cut = flat.intersection(shapely.LineString([(u, -200), (u, 200)]))
-        return cut.centroid.y if not cut.is_empty else 0.0
-    with m.at(*c, g, turn):
-        for share, high, wide_ in ((-0.43, 184, 38), (-0.31, 160, 36), (-0.19, 108, 40), (0.15, 104, 40), (0.28, 142, 36), (0.41, 178, 38)):
-            u, z = share * long, 0.0
-            v, k = centre(u), 0
-            while z < high - 4:
-                up, shift = float(rng.choice([14.4, 18, 21.6, 25.2])), float(rng.choice([-5, -2.5, 2.5, 5]))
-                z1 = min(high, z + up)
-                x0, x1, y0, y1 = u - wide_ / 2 + shift, u + wide_ / 2 + shift, v - 13 + shift * 0.7, v + 13 + shift * 0.7
-                m.box(x0 + 2, x1 - 2, y0 + 2, y1 - 2, z, z1, "royalglass", "royalslab")
-                for h in np.arange(z + 2.2, z1 + 0.1, 3.6):  # every floor is a pale tray with a rail of glass
-                    m.box(x0, x1, y0, y1, h - 0.4, h, "royalslab", None, "royalslab")
-                    with m.detail(1):
-                        m.loft([LEVEL(rect(x0, x1, y0, y1), h), LEVEL(rect(x0, x1, y0, y1), h + 1.05)], "railglass")
-                        for w in np.linspace(x0, x1, 7):
-                            for side in (y0 + 0.2, y1 - 0.2):
-                                m.beam((w, side, h), (w, side, min(z1, h + 3.2)), 0.5, 0.4, "royalslab")
-                m.solid(rect(x0, x1, y0, y1), z, z1)
-                z, k = z1 + 1.6, k + 1  # a gap, in shade, between two blocks
-                if z < high - 4:
-                    m.box(u - wide_ / 2 + 5, u + wide_ / 2 - 5, v - 9, v + 9, z1, z, "midnight")
-        a, b = -0.19 * long - 20, 0.15 * long + 20
-        v = centre(0)
-        m.box(a, b, v - 11, v + 11, 86, 99, "royalglass", "deckway", "royalslab")
-        for h in (86.4, 90, 93.6, 97.2, 99.4):
-            m.box(a - 1.5, b + 1.5, v - 13, v + 13, h - 0.4, h, "royalslab", None, "royalslab")
-        m.box(a + 6, b - 6, v - 4, v + 4, 99.4, 99.7, "pool")
-        m.solid(rect(a, b, v - 13, v + 13), 86, 100)
-        m.box(-long * 0.46, long * 0.44, v - 17, v + 17, -1, 9, "shopglass", "deckway")
-        m.solid(rect(-long * 0.46, long * 0.44, v - 17, v + 17), -1, 9)
+    """Atlantis The Royal (2023): blocks of floors stacked like a game of Jenga, each set off from the one below, highest at both ends, with an
+    opening in the middle under the bridge that carries the pool. The map has every block."""
+    blocks = [(r, z0, z1) for r, z0, z1 in city.parts(x, y) if z1 - z0 > 2 and area(r) > 300]
+    # The bridge hangs in the air between the two halves, where the survey has put it on the ground.
+    spans = lambda b: np.hypot(*(np.array(shapely.Polygon(b[0]).centroid.coords[0]) - (x, y))) < 30 and 60 < b[2] - city.ground(x, y) < 115
+    bridge = max((b for b in blocks if spans(b)), key=lambda b: area(b[0]), default=None)
+    blocks = [(r, z1 - 14 if spans((r, z0, z1)) else z0, z1) for r, z0, z1 in blocks]
+    g, m = max(1.5, city.ground(x, y)), Model("Atlantis The Royal", near=20000, clear=[ccw(r) for r, _, _ in blocks])
+    for ring, z0, z1 in blocks:
+        ring, z0 = ccw(ring), max(z0, g)
+        inner_ = shrink(ring, 2.2)
+        inner_ = inner_ if shapely.Polygon(inner_).is_valid and area(inner_) > 0.4 * area(ring) else ring
+        m.prism(inner_, z0, z1 - 0.3, "royalglass" if z0 > g + 12 else "shopglass", "royalslab", foot=z0)
+        m.solid(ring if len(ring) < 24 else ring[::2], z0, z1)
+        floors = max(1, round((z1 - z0) / 3.6))
+        for k in range(floors + 1):
+            z = z0 + (z1 - z0) * k / floors
+            m.prism(ring, z - 0.45, z, "royalslab", "royalslab")
+            m.poly(LEVEL(ring, z - 0.45)[::-1], "royalslab")
+            if k < floors and z0 > g + 12:  # every floor is a pale tray with a rail of glass, and walls between the terraces
+                with m.detail(1):
+                    m.loft([LEVEL(shrink(ring, 0.15), z), LEVEL(shrink(ring, 0.15), z + 1.05)], "railglass")
+        if z0 > g + 12:
+            for a, b, ahead, out, n in skyline.edges(ring, 5):
+                for u in np.arange(3.2, n - 1, 6.4):
+                    p = a + ahead * u
+                    m.faces([[(*p, z0), (*(p - out * 2.2), z0), (*(p - out * 2.2), z1), (*p, z1)], [(*(p - out * 2.2), z0), (*p, z0), (*p, z1), (*(p - out * 2.2), z1)]], "royalslab")
+    if bridge:
+        c, turn, long, deep = box_of(bridge[0])
+        with m.at(*c, bridge[2], turn):
+            m.box(-long * 0.42, long * 0.42, -4.5, 4.5, 0, 0.35, "pool")
     yield m
 
 

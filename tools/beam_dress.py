@@ -197,14 +197,14 @@ class Tile:
         front = max(fronts, key=lambda w: w[3] - w[4]) if fronts else None
         if not rise and high > 2.8:
             turn = np.array(ring[1] - ring[0]) / max(0.1, math.dist(ring[0], ring[1]))
-            flat = [("stairhut", 0.8 if high > 5 and size > 90 else 0), ("cistern", 0.55), ("watertank", 0.5)] + [("rooftop", 0.85)] * (0 if villa else min(44, 1 + round(size / 300)))
+            flat = [("stairhut", 0.8 if high > 5 and size > 90 else 0), ("cistern", 0.55), ("watertank", 0.5)] + [("rooftop", 0.85)] * (0 if villa else min(44 if size < 20000 else 170, 1 + round(size / 300)))
             if villa:
                 flat += [("condenser", 0.6)] * 2 + [("dish", 0.35)]
             kept = []
             for (name, share), p in zip(flat, self.on_roof(shape, len(flat), 1.8 if villa else 2.6)):
-                if rng.random() < share and all(math.dist(p, q) > (3.0 if villa else 5.2) for q in kept):
+                if rng.random() < share and all(math.dist(p, q) > (3.0 if villa else 5.2 if size < 20000 else 14) for q in kept):
                     kept.append(p)
-                    self.put(name, p, turn, top, 1.0 if villa else rng.choice([0.75, 1.0, 1.3]))
+                    self.put(name, p, turn, top, 1.0 if villa else rng.choice([1.6, 2.2, 3.0] if size > 20000 else [0.75, 1.0, 1.3]))
         if 11 < high < 40 and seed % 3 == 0:  # older flats, with a unit in the wall of many a room
             floors = max(1, round(high / 3.5))
             for a, along, out, long, _, _ in self.walls(ring):

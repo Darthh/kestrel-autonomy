@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { serialize } from "node:v8";
 import { STYLES } from "../../dashboard/live/beam-tours.ts";
-import { AREAS, BeamServers, BOMBED, EACH, enterBeam, HOLES, MEND, OIL, PEOPLE, PLACES, RISE, TANKERS, type Env, type Socket } from "../../worker/beam.ts";
+import { AREAS, BeamServers, BOMBED, EACH, enterBeam, FEATS, HOLES, MEND, OIL, PEOPLE, PLACES, RISE, TANKERS, type Env, type Socket } from "../../worker/beam.ts";
 
 Object.assign(globalThis, { WebSocketRequestResponsePair: class {} });
 
@@ -178,8 +178,12 @@ test("oil costs 2 dollars more for the whole server with every tanker that is hi
 
 test("all tankers of a server fit into what Cloudflare keeps for a seat", () => {
   const a = area(), one = a.come("a-rather-long-user-name", "z", "hormuz")!;
-  for (let id = 0; id < TANKERS.count; id++) a.servers.webSocketMessage(one, JSON.stringify({ sink: [id, "missile"] }), (a.now += 100));
-  assert.equal(one.got.filter((m) => m.sunk).length, TANKERS.count);
+  // One after another, as nobody can sink them all at once.
+  for (let id = 0; id < 2 * FEATS; id++) a.servers.webSocketMessage(one, JSON.stringify({ sink: [id, "missile"] }), a.now + 100 * id);
+  assert.equal(one.got.filter((m) => m.sunk).length, FEATS);
+  a.now += 62_000;
+  for (let id = FEATS; id < TANKERS.count; id++) a.servers.webSocketMessage(one, JSON.stringify({ sink: [id, "missile"] }), (a.now += 2_900));
+  assert.ok(one.got.filter((m) => m.sunk).length > 50);
   assert.ok(serialize(one.deserializeAttachment()).length < 2048, `${serialize(one.deserializeAttachment()).length} bytes`);
 });
 
