@@ -4,7 +4,7 @@
   "description": "TypeScript sources of the results dashboard and live ground station",
   "scripts": {
     "shaders": "node tools/shaders.ts",
-    "build": "npm run shaders && tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
+    "build": "npm run shaders && tsc -p tsconfig.json && tsc -p tsconfig.worker.json && node tools/pack_models.ts",
     "typecheck": "npm run shaders && tsc -p tsconfig.node.json",
     "test": "npm run shaders && node --test tools/tests/*.test.ts"
   },

@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { decode } from "../../dashboard/live/airframes.ts";
 import { SEATS, frame, through } from "../../dashboard/live/beam-cabin.ts";
 import { dials, screens } from "../../dashboard/live/beam-displays.ts";
 import { Chase, Flight } from "../../dashboard/live/beam-flight.ts";
 import { jets } from "../../dashboard/live/jets.ts";
+import { decode } from "../glb.ts";
 
 const cabin = (id: string) => {
   const file = readFileSync(new URL(`../../dashboard/live/assets/aircraft/${id}-cockpit.glb`, import.meta.url));

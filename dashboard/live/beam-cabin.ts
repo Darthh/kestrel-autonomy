@@ -1,6 +1,6 @@
 // The cockpit of a jet as its pilot sees it, drawn into the jet that one flies (Craft in beam-flight.ts). tools/fine_cockpits.py
 // builds it, and beam-displays.ts draws what its screens and dials show.
-import { decode } from "./airframes.ts";
+import { fetchMesh } from "./airframes.ts";
 import type { MeshPart } from "./airframes.ts";
 import { dials, screens } from "./beam-displays.ts";
 import type { Page, Readings, See } from "./beam-displays.ts";
@@ -223,8 +223,6 @@ export class Cabin {
 export async function sit(craft: Craft) {
   const { id } = craft;
   if (craft.cabin || !craft.parts.length || !Object.hasOwn(SEATS, id)) return;
-  const response = await fetch(`assets/aircraft/${id}-cockpit.glb`);
-  if (!response.ok) throw new Error(`The cockpit did not load (${response.status})`);
-  const parts = decode(await response.arrayBuffer());
+  const parts = await fetchMesh(`aircraft/${id}-cockpit`, "The cockpit did not load");
   if (craft.id === id && !craft.cabin) craft.cabin = new Cabin(craft.gl, id, parts, jets[id].size / craft.span);
 }

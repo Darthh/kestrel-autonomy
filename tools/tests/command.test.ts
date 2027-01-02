@@ -21,7 +21,6 @@ import { changes, pickerWindow, pressWatch, refill } from "../../dashboard/live/
 import { Coverage, Engine, Recorder, report, summary } from "../../dashboard/live/recorder.ts";
 import {
   countries,
-  decode,
   hangarGroup,
   hangarOrder,
   hangarSorts,
@@ -34,7 +33,9 @@ import {
   proxy,
   specs,
   studioAngles,
+  unpack,
 } from "../../dashboard/live/airframes.ts";
+import { decode, pack } from "../glb.ts";
 import type { AircraftPreset, HangarSort, MeshPart, Vec3 } from "../../dashboard/live/airframes.ts";
 import type { FieldSite, Ground } from "../../dashboard/live/geography.ts";
 import type { Plan } from "../../dashboard/live/missions.ts";
@@ -362,6 +363,21 @@ test("Hangar framing contains the full sweep of offset rotors on each Blender ax
         assert.ok(Math.abs(y + offset[1]) * scale * aspect <= 0.86001);
       }
     }
+  }
+});
+test("A packed model comes back as Blender exported it", () => {
+  for (const path of ["aircraft/mq9", "aircraft/f16-cockpit", "ships/nsc_758"]) {
+    const was = decode(new Uint8Array(readFileSync(new URL("dashboard/live/assets/" + path + ".glb", base))).buffer, path.startsWith("ships"));
+    const parts = unpack(new Uint8Array(pack(was)).buffer);
+    const rest = (all: MeshPart[]) => all.map(({ vertices, pivot, axis, ...part }) => ({ ...part, turn: [...pivot, ...axis].map((v) => v + 0) })); // JSON has no -0
+    assert.deepEqual(rest(parts), rest(was), path);
+    parts.forEach(({ vertices }, n) => {
+      const wide = vertices.reduce((most, v, i) => (i % 10 < 3 ? Math.max(most, Math.abs(v)) : most), 0);
+      const off = Array(10).fill(0);
+      vertices.forEach((v, i) => (off[i % 10] = Math.max(off[i % 10], Math.abs(v - was[n].vertices[i]))));
+      assert.equal(vertices.length, was[n].vertices.length);
+      assert.ok(Math.max(...off.slice(0, 3)) <= wide / 60000 && Math.max(...off.slice(3, 9)) < 0.0006 && off[9] === 0, path + " " + off);
+    });
   }
 });
 const gearBays = ["mq9", "mq1b", "rq4b", "avenger", "x47b", "tb2", "akinci", "aksungur", "wingloong2", "hermes900", "mq28", "neuron", "fury", "roadrunner"];

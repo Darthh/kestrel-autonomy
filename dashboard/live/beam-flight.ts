@@ -1,6 +1,6 @@
 // Flying an aircraft from the hangar round a KestrelBeam city, for fun: a light flight model, its two cameras and its picture.
 // Ukraine Sim flies the engine's real dynamics. Here a stick asks for a speed or a turn and gets it.
-import { decode, proxy, specs, topSpeed } from "./airframes.ts";
+import { fetchMesh, proxy, specs, topSpeed } from "./airframes.ts";
 import type { MeshPart } from "./airframes.ts";
 import type { Actor, BeamScene, Program, Shot } from "./beam-scene.ts";
 import type { Cabin } from "./beam-cabin.ts";
@@ -534,9 +534,7 @@ export class Craft implements Actor {
   /** Fetch an aircraft and put it in place of the last one. */
   async load(id: string) {
     this.id = id;
-    const response = await fetch(`assets/aircraft/${id}.glb`);
-    if (!response.ok) throw new Error("This aircraft did not load. Try again, or pick another.");
-    const parts = decode(await response.arrayBuffer()),
+    const parts = await fetchMesh("aircraft/" + id, "This aircraft did not load. Try again, or pick another."),
       gl = this.gl;
     await palette(this.scene);
     if (this.id !== id) return; // another was asked for meanwhile, or it has left

@@ -33,6 +33,11 @@ test("every simulator opens with the loading screen and all that it needs", () =
   }
 });
 
+test("the K stands still, with the bar right under it", () => {
+  for (const [rule] of file("loading.css").matchAll(/[^{}]*loading-mark[^{}]*\{[^}]*\}/g)) assert.doesNotMatch(rule, /animation|transform|transition|rotate|scale/);
+  for (const page of ["beam", "pilot", "vbat", "nav", "runs"]) assert.match(file(page + ".html"), /class="loading-mark"[^>]*><\/i>\s*<progress/, page);
+});
+
 test("the bar never goes back, the page waits under it, and a failure stays on show", async () => {
   const box = new Piece(),
     main = new Piece();
